@@ -10,6 +10,7 @@
 
 ### 360b. 🏆 Sorteos: correcciones de la auditoría de la réplica (por encima del casino, "hacé una carga", multicuenta por banco en hgcash) — SW v208
 Un auditor independiente revisó el #360. El server y el camino de la plata estaban bien; encontró esto (todo verificado contra el código antes de tocar):
+- **#360c (hallado por la prueba real de punta a punta):** el admin inicial que siembra el arranque en una base NUEVA no podía entrar ("Credenciales inválidas"): la clave se hasheaba dos veces (`bcrypt.hash` en el arranque + el pre-save del modelo). Ahora va en claro al `create`. No afecta a una base con el admin ya creado.
 
 - **A1 (alto) — la parte de la app quedaba detrás del casino.** Acá el cliente vive en `#casinoOverlay` (z-index 99999). La ventana
   del sorteo estaba en 26500, y el botón ☰ y las tarjetas del inicio están en la pantalla vieja: la push `/?open=sorteos`, la del
