@@ -3486,7 +3486,7 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
         await BankMovement.updateOne({ movementId: movement.movementId, matchStatus: { $in: ['claiming', 'pending'] } },
           { $set: { matchStatus: 'auto_charged', matchedUserId: user.id, matchedUsername: user.username, chargeError: `ACREDITADA en la plataforma, pero falló el registro local: ${String(e.message).slice(0, 200)}` } });
       } catch (_) {}
-      try { await _emitAdminOnlyChatNote(user.id, user.username, `🛑 La transferencia de ${dataDesc} YA SE ACREDITÓ en la plataforma, pero falló el registro interno (${String(e.message).slice(0, 120)}). NO la cargues de nuevo: el cierre diario la va a marcar. Revisá si falta registrar la carga o algún bono.`); } catch (_) {}
+      try { await _emitAdminOnlyChatNote(user.id, user.username, `🛑 La transferencia de ${dataDesc} YA SE ACREDITÓ en la plataforma, pero falló el registro interno (${String(e.message).slice(0, 120)}). NO la cargues de nuevo: quedó como cargada en la bandeja del banco con el aviso "ACREDITADA… falló el registro local". Revisá si falta registrar la carga o algún bono.`); } catch (_) {}
     } else {
       // La carga no llegó a confirmarse → liberar el candado y dejarlo reintentable.
       if (chargeLocked) { try { await HgcashCharge.deleteOne({ chargeKey }); } catch (_) {} }
