@@ -224,6 +224,16 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   `fixed_min/fixed_max`, el saldo máximo y el rollover propio con `ignoreGlobalRollover`). En la carga automática un `duplicate` con
   bono distinto al calculado no liquida nada (`_hgDupUnsure`). Detalle en `docs/ARCHITECTURE.md` "Bono general de carga".
   Test: `node scripts/test-general-bonus.js`.
+- **Sorteos (#360, réplica #271–#271d de BUFFALOGIROX):** interruptor `featureFlags.sorteos` (apagado de fábrica) + `Config['sorteos'].enabled`
+  (también apagado). Todo el server vive en UN bloque (`// ===== #271 SORTEOS` … `// ===== fin #271 SORTEOS =====`; las marcas `#271` son
+  de BUFFALOGIROX y se conservan: `scripts/test-sorteos-server.js` corta el bloque por ahí): ruta/cron nuevo de sorteos va ADENTRO y respeta
+  `_sorteoGate` / `_sorteosOn()`. Premios en plata SOLO por `POST /api/admin/sorteos/:key/pay` → `girox.creditGift` con la reference fija
+  `sorteosRules.prizeRef` (`vip-srt-…`), `rolloverX: cfg.payout.rolloverX` + `ignoreGlobalRollover:true` y pago en pasos (`credited` →
+  Transaction `srt-<ref>` → `paid` condicional; un reintento con `credited` NO vuelve a llamar a 1girox). `Config['sorteodraws']` se escribe
+  POR CAMPO con escrituras condicionales, nunca el objeto entero; no hay "adelantar" (tiempos en `sorteos.js`: `commitBlock` / `revealBlock`).
+  Sin equipos acá: marca fija `SORTEO_BRAND`, Comunidad `/go/comunidad`, admin general = rol `admin`. Los sorteos NO se enganchan en las
+  cargas (no tocan ruleta de bienvenida, 1ª carga ni bono general). Detalle y diferencias con el origen en `docs/ARCHITECTURE.md` §10.4.
+  Tests: `node scripts/test-sorteos-{rules,server,front}.js`.
 - **Bonos automáticos APAGADOS por flags** (owner 2026-06-24): `INACTIVIDAD_DISABLED`
   y `BONUS_STRATEGY_DISABLED` (server.js) + `CHARGE_BONUSES_DISABLED`
   (notificationRulesService) + bonos de encuesta con `bDays=[]`. Tope 30% en TODO lo

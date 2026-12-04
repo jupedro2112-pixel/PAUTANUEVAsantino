@@ -255,6 +255,7 @@
     <link rel="stylesheet" href="/css/modals.css">
     <link rel="stylesheet" href="/css/guest.css">
     <link rel="stylesheet" href="/css/responsive.css">
+    <link rel="stylesheet" href="/css/sorteos.css?v=360"> <!-- #271 -->
     <style>
         /* In-app notification banner (foreground PWA) */
         .in-app-notification-banner {
@@ -594,6 +595,11 @@
             <button class="menu-item" title="Entrar al casino con tu sesión iniciada" role="menuitem"
                 onclick="if(window.VIP&&VIP.ui&&VIP.ui.enterCasino)VIP.ui.enterCasino()">
                 <span class="menu-item-icon">🎰</span><span class="menu-item-label">Página CASINO <span style="font-weight:600;color:#00ff88;font-size:11px;">(entrás logueado)</span></span>
+            </button>
+            <!-- #271 Sorteos: oculto hasta que la función esté prendida en COMANDOS → Funciones (lo muestra js/sorteos.js). -->
+            <button class="menu-item" id="menuSorteosBtn" title="Sorteos: anotate gratis" role="menuitem" style="display:none;"
+                onclick="if(window.VIP&&VIP.sorteos&&VIP.sorteos.open)VIP.sorteos.open()">
+                <span class="menu-item-icon">🏆</span><span class="menu-item-label">Sorteos <span style="font-weight:600;color:#00ff88;font-size:11px;">(anotate gratis)</span></span>
             </button>
             <button class="menu-item referral-btn" id="referralBtn" title="Mis Referidos" role="menuitem">
                 <span class="menu-item-icon">🤝</span><span class="menu-item-label">Mis Referidos</span>
@@ -1057,6 +1063,9 @@
                  card dorada con botón RECLAMAR. Render dinámico desde js/promobonus.js
                  (sólo regalos; sin el cartel de % ni polling — ver WORKLOG #235). -->
             <div id="giftClaimCard" style="display:none; margin:8px 8px 0;"></div>
+            <!-- #271 SORTEOS: tarjetas de los sorteos. Las pinta js/sorteos.js y quedan ocultas si la función Sorteos está apagada
+                 en COMANDOS → Funciones (o no hay sorteos visibles). -->
+            <div data-srt-cards id="srtHomeCards" hidden></div>
 
             <!-- (owner 2026-08-25) #promoBonusCard + js/promobonus.js removidos —
                  feature eliminada (invisible bajo el casino + polleaba cada 2min
@@ -2246,12 +2255,12 @@
     <script src="/js/meta-pixel.js"></script>
     <script src="/js/auth.js?v=346"></script>
     <script src="/js/socket.js"></script>
-    <script src="/js/chat.js"></script>
+    <script src="/js/chat.js?v=360"></script>
     <script src="/js/refunds.js"></script>
     <script src="/js/fire.js"></script>
     <script src="/js/reviews.js"></script>
     <script src="/js/notifications.js"></script>
-    <script src="/js/ui.js?v=345"></script>
+    <script src="/js/ui.js?v=360"></script>
     <script src="/js/withdraw.js"></script>
     <script src="/js/installbonus.js"></script>
     <script src="/js/promobonus.js?v=333"></script>
@@ -2289,7 +2298,8 @@
         </div>
     </div>
     <script src="/js/activity.js?v=338"></script>
-    <script src="/js/stories.js?v=339"></script>
+    <script src="/js/stories.js?v=360"></script>
+    <script src="/js/sorteos.js?v=360"></script> <!-- #271 -->
     <script src="/js/app.js?v=317"></script>
     
     <!-- ============================================

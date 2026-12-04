@@ -8,6 +8,58 @@
 
 ## Sesión 2026-12-04
 
+### 360. 🏆 SORTEOS (mensual + Gran Sorteo) — réplica de BUFFALOGIROX #271 → #271d, APAGADOS de fábrica — SW v207 / admin-sw v93
+**Réplica del estado FINAL de BUFFALOGIROX `ce9d8ae`** (#271 + tres auditorías #271b/#271c/#271d + una corrida de punta a punta allá).
+No se rediseñó nada: se portó tal cual y se adaptó sólo lo que esta app obliga. El código conserva las marcas `#271…` de BUFFALOGIROX
+(las usan los tests para cortar el bloque y sirven para volver a replicar); en este repo todo es el #360.
+
+**Qué es:** dos sorteos con ranking en vivo (mensual y Gran Sorteo). 1° premio por TICKETS numerados (sorteo verificable: se publica la
+huella de una semilla + la lista congelada de tickets que pueden ganar, y después la semilla), 2° y 3° por ranking de PUNTOS, SORTEO
+EXTRA y quincenales en plata, aviso semanal a quien carga y no se anotó, y "🏆 Explicación del sorteo" para Soporte.
+
+**Dos interruptores, los dos APAGADOS:** COMANDOS → "🧩 Funciones nuevas — prender / apagar" → `sorteos` (`featureFlags.sorteos`) y,
+adentro de la sección, "Sorteos visibles en la app" (`Config['sorteos'].enabled`). Con la función apagada: `GET /api/sorteos` responde
+`{enabled:false, off:true}`, el resto de las rutas 404 `FEATURE_OFF`, `_sorteoTick` y `_sorteoNudgeTick` no hacen nada, y no se ve ni el
+botón ☰, ni las tarjetas del inicio, ni el ítem del panel, ni el botón del chat.
+
+**Qué se hizo**
+- Archivos nuevos: `src/services/sorteos.js` (reglas puras), modelos `Sorteo{Entry,Score,Ticket,Counter,Image}`, `public/js/sorteos.js`,
+  `public/css/sorteos.css`, tests `scripts/test-sorteos-{rules,server,front}.js`.
+- `server.js`: el bloque entero entre `// ===== #271 SORTEOS` y `// ===== fin #271 SORTEOS =====` (antes del SPA fallback, después de
+  `authMiddleware`) con sus dos crons; `/api/config/access` → `features.sorteos`; `GET /api/messages/:userId` proyecta `metadata`;
+  comandos `/sys_sorteo_{explain,winner,paid,nudge}`; `link` de los lotes (`_createNotifBatchFromBody` + mensaje y push del destinatario).
+- Modelos existentes: `NotifBatch.link`; índice `BankMovement {matchedUserId, matchStatus}`. `featureFlags`: flag `sorteos`.
+- PWA: botón ☰ `#menuSorteosBtn`, tarjetas `#srtHomeCards`, `VIP.sorteos.init()` en `showChatScreen`, botón del chat
+  (`metadata.action:'sorteos'`), historia `app:sorteos`, push `/?open=sorteos`. Panel: sección 🏆 Sorteos (`#sorteosSection`), botón
+  `#btnSorteoExplain`, etiqueta `sorteo_prize` en Transacciones.
+- **Plata:** premios en plata SOLO desde el panel (admin general) por `girox.creditGift` con reference FIJA `vip-srt-…`
+  (`sorteosRules.prizeRef`), rollover propio `payout.rolloverX` + `ignoreGlobalRollover:true` (el global no lo pisa), descripción
+  `REGALO — Premio del …`, pago en pasos (`credited` → Transaction con id `srt-<ref>` → `paid` condicional) y nota honesta del rollover.
+
+**Adaptaciones respecto de BUFFALOGIROX (y por qué)**
+- Sin EQUIPOS: marca fija `SORTEO_BRAND = 'CARGAS 1GIROX'` en las Bases (allá: nombre del equipo), Comunidad única `/go/comunidad`
+  (allá: la del equipo), `_isGeneralAdminReq` = rol `admin`, el botón del chat no filtra staff de equipo.
+- Sin `STAFF_SECTION_API` (acá no hay permisos de staff por sección): no se agregó nada; manda `adminMiddleware` + `_sorteoOwnerOnly`.
+- Ayudas que allá ya existían y acá no, agregadas FUERA del bloque (justo antes): `_isGeneralAdminReq`, `_rolloverNoteText`,
+  `_sendUserSystemMessage`, `BANK_IDENTITY_STATES`, `_ourHolderNames` (sin `Config['ourHolders']` ni la caché de Finpro, que acá no
+  existen), `_isOurHolder`.
+- Texto del rollover: allá dice "las apuestas en deportes no suman"; acá se usa el criterio de esta app (`buildRolloverVars`:
+  "cualquier juego: slots, casino en vivo o deportes"), en las Bases y en el aviso de pago.
+- PWA: "hacé una carga" abre el asistente del casino (`VIP.ui.casinoBotGo('deposit')`; no hay `depositModal`); el botón ☰ va antes de
+  "Mis Referidos" (no hay ítem de Ruleta diaria en este menú) y las tarjetas después de `#giftClaimCard`.
+- Panel: el cliente del chat abierto se guarda en `_srtChatUser` (no existe `window._chatUserInfo`).
+- El `link` del lote se enganchó en el motor de la cola de lotes de este repo (no hay `_processNotifBatchRecipient`).
+- Sin `ambiguous` / `_alertMoneyAmbiguous` en esta app: falla o falta de respuesta ⇒ 502 "reintentá" con la MISMA reference.
+- No se tocó la ruleta de bienvenida, el bono de 1ª carga ni el bono general: los sorteos no se enganchan en ninguna carga.
+
+**Validado:** `node --check` de todo lo tocado, `node scripts/check-tdz.js`, sin `function` duplicadas en `server.js` ni `admin.js`, y
+los 11 `scripts/test-*.js` en verde (los 3 de sorteos + los 8 que ya había).
+
+**Sin probar acá / pendiente:** no se levantó el server ni se probó contra Mongo / 1girox reales en ESTE repo (la corrida de punta a
+punta fue en BUFFALOGIROX); no se vio la PWA ni el panel en un navegador (posición de las tarjetas y del botón ☰ en este diseño).
+Antes de prender: cargar premios, fechas y fotos en la sección, revisar los defaults (mes de inicio `2026-11`, Gran Sorteo
+`2026-12-01 → 2027-01-31` en PRÓXIMAMENTE) y el rollover de los premios. Commit local, **sin push** (pedido del que encargó la réplica).
+
 ### 359. 🎉 Bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" — admin-sw v91
 **Réplica de BUFFALOGIROX #267, #268, #270 y #270b** (allá: pedido del owner 2026-11-27 "dar un 20% en todas las cargas hasta el 30
 sin cargarlo a mano; si tiene varios bonos, el mayor; tope por carga y % para el resto; rollover configurable"; #268 sin bono si ya

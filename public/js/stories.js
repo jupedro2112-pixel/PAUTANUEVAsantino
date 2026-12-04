@@ -123,6 +123,7 @@
                 cargar: () => { try { VIP.ui.casinoBotGo('deposit'); } catch (_) { try { VIP.ui.enterCasino(); } catch (e) {} } },
                 retirar: () => { try { VIP.withdraw.openWithdrawModal(); } catch (_) { try { VIP.ui.casinoBotGo('withdraw'); } catch (e) {} } },
                 ruleta: () => { try { VIP.ui.openRewardsHub(); } catch (_) {} },
+                sorteos: () => { try { VIP.sorteos.open(); } catch (_) {} }, // #271
                 reembolso: () => { try { VIP.refunds.showRefundModal('daily'); } catch (_) {} },
                 verificar: () => { try { VIP.ui.showModal('verifyPhoneModal'); } catch (_) {} },
                 vip: () => { try { VIP.refunds.showProfileModal(); } catch (_) {} },

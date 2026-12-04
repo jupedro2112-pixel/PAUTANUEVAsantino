@@ -5,7 +5,8 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-12-04** — **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
+> Última actualización: **2026-12-04** — **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
+> interruptor `featureFlags.sorteos` APAGADO de fábrica) (#360, réplica #271–#271d de BUFFALOGIROX; §10.4)** · antes: **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
 > otros bonos automáticos (#359, réplica #267/#268/#270 de BUFFALOGIROX; sección "Bono general de carga")** · antes: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
 > "🏦 Elegir cuenta" (#358, réplica #223 de AUTOREEMBOLSOSjygactivo; §11.4b)** · antes: **regalo a un jugador con bono activo → se UNIFICA con el bono anterior, tarjetas del cierre
 > en Transacciones y descripción detallada de toda acreditación hacia 1girox (#354–#357, réplica #236–#239 de CARGASGIROXactivo; §4.5)**.
@@ -449,6 +450,7 @@ Prefijos en uso hoy:
 | `vip-lvl-<userId>-<idx>` | Bono por alcanzar un nivel VIP | userId + índice del nivel (cada nivel se paga UNA vez en la vida; por eso NO se pueden reordenar los idx de vipLevels.js) |
 | `vip-rake-<fromDateStr>-<userId>` | Rakeback semanal VIP | lunes de la semana reclamada + userId (derivada del PERÍODO, igual que los reembolsos y por el mismo motivo) |
 | `vip-welcome-<userId>` | Bono sorpresa del código de bienvenida (tipo cash) | userId (uno por cuenta para siempre, como el de instalación) |
+| `vip-srt-<sorteo>-<período>-<x\|mAAAA-MM-DD>-<userId>` | Premio en plata de un sorteo (SORTEO EXTRA `x` / quincenal `m<fecha>`) — #360 | `sorteosRules.prizeRef`: sorteo + período + tipo + cliente (un premio = una reference para siempre; la Transaction local lleva id `srt-<ref>`) |
 
 ⚠️ **Por qué la del reembolso sale del período y no del id del claim** (`_refundReference`,
 server.js ~L6086): si la acreditación falla, el handler BORRA el RefundClaim para que el
@@ -1099,6 +1101,8 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
 | `_processNotifBatchQueue` (lotes con regalo) | 45 s + kick al crear | activo | claim atómico por destinatario (`delivery:null → 'sending'`), reference `vip-nbatch-*` |
 | `_expireDailyRoulettePct` | 15 min (+ lazy en claim/status) | activo — vence el % EXTRA de la ruleta diaria a las 24 h (#305) | update condicional, idempotente |
 | `_runMonthlyReferralPayout` | 1 h (+5 min tras el arranque) | activo — paga referidos del mes anterior el día 1 (#307) | Config `referral_autorun_<YYYY-MM>` con `$setOnInsert` → una sola instancia; servicio incremental |
+| `_sorteoTick` (sorteos: puntos, tickets, huellas y revelados) | 1 h (1ª a los 3 min) | **inerte** con `featureFlags.sorteos` o `Config['sorteos'].enabled` apagados (#360) | lock con dueño `Config['srtlock_tick']` (descansa 50 min) + índices únicos de `SorteoTicket` + escrituras condicionales de `Config['sorteodraws']` |
+| `_sorteoNudgeTick` (aviso semanal de sorteos) | 10 min (actúa lunes 10/12/19 h ART) | **inerte** con la función apagada (#360) | lock + `Config['sorteonudgelast']` por día/franja; sale como lote (`_createNotifBatchFromBody`) |
 
 Migraciones one-shot: patrón flag en Config (`migration_*_done`) en `initializeData()`.
 El backfill de `usernameLower` corre en CADA arranque (idempotente) y setea
@@ -1313,7 +1317,7 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
 ## 10. Interruptores de funciones y modo de registro (#337, réplica de PICAROJA30 vía CARGASGIROX #208)
 
 - **`src/services/featureFlags.js`** — `Config['features']` = `{ datosIa, fraudRadar, notifCenter, autopilot,
-  stories, legacyNotifs }`, **todo `false` por default**, cache 30 s por proceso. `isOn(name)`, `getAll()`,
+  stories, legacyNotifs, sorteos }` (`sorteos` = #360, §10.4), **todo `false` por default**, cache 30 s por proceso. `isOn(name)`, `getAll()`,
   `set(patch, by)`. Rutas `GET/POST /api/admin/features` (POST solo admin general). Hooks `onFeaturesChanged(fn)`
   en server.js (p. ej. limpiar lo que una función programó al apagarla). Panel: COMANDOS → "🧩 Funciones"; los
   `.nav-item[data-feature]` se esconden si el flag está OFF (`applyFeatureNav`). Regla: **toda función replicada de
@@ -1324,7 +1328,7 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
 - **Registro:** `Config['registrationMode']` `'open'|'invite'` (`getRegistrationMode`, `_inviteOnlyBlocks`). En
   `invite`, `/api/auth/register` y `/api/auth/send-register-otp` → `403 INVITE_ONLY` salvo código de referido real o
   campaña activa. Aviso `/sys_register_invite`. **`GET /api/config/access`** (público, `no-store`) publica
-  `registrationMode`, `registerInviteText` y `features.stories`; `auth.js` lo pide al cargar, pone `body.reg-invite`
+  `registrationMode`, `registerInviteText`, `features.stories` y `features.sorteos` (#360); `auth.js` lo pide al cargar, pone `body.reg-invite`
   y dispara `document` → `vip:access-config` (detail = la respuesta) para los módulos que arrancan después.
 
 ### 10.1 Alertas de estafa y Datos IA (#338)
@@ -1377,6 +1381,167 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
   `_autopilotProgramMonth`, `_autopilotClearFuture`, `_autopilotTick`; ruta `/api/admin/cronograma-autopilot`. Las campañas
   las ejecuta `_schedTick` como cualquier otra (`payload` → `_createNotifBatchFromBody`).
 - Locks multi-instancia: `_cronClaim(name, ttl)` sobre `Config['cronlock_<name>']` (fail-open).
+
+
+### 10.4 Sorteos (#360 — réplica de BUFFALOGIROX #271 → #271d, que a su vez replica PICA ROJA #915 → #981 / #1036 / #1037 / #1039 / #1138-i)
+
+> El código conserva las marcas `#271` / `#271b` / `#271c` / `#271d` de BUFFALOGIROX (son las que cortan los tests y las que se buscan
+> para replicar): en ESTE repo todo eso entró junto en el #360. Lo que cambió respecto del origen está al final ("Diferencias con BUFFALOGIROX").
+
+
+- **Interruptor:** `featureFlags.sorteos` (COMANDOS → 🧩 Funciones), apagado de fábrica. Apagado ⇒ `GET /api/sorteos` responde
+  `{enabled:false, off:true}` (la PWA esconde el botón ☰ `#menuSorteosBtn` y las tarjetas `[data-srt-cards]`), TODAS las demás rutas
+  404 `FEATURE_OFF` (`_sorteoGate`), `_sorteoTick` devuelve `{off:true}` (ni puntos, ni tickets, ni sorteos automáticos), `_sorteoNudgeTick`
+  no hace nada, el ítem del panel (`data-feature="sorteos"`) y el botón del chat `#btnSorteoExplain` quedan ocultos; `/api/config/access`
+  informa `features.sorteos`. Con la función prendida hay un 2° interruptor dentro de la sección (`Config['sorteos'].enabled`, APAGADO de
+  fábrica): la app no ve nada hasta que el admin general carga premios/fechas y tilda "Sorteos visibles en la app".
+- **Todo el server en UN bloque** de server.js entre `// ===== #271 SORTEOS` y `// ===== fin #271 SORTEOS =====` (antes del SPA fallback);
+  `scripts/test-sorteos-server.js` lo corta por esas marcas y lo corre en un vm: no mover código fuera del bloque.
+- **Reglas puras:** `src/services/sorteos.js` (defaults, `normalize`, `periodOf`, `computePoints`, tickets, `drawNumber`, Bases `terms(cfg,
+  key, now, brand)`, `explainVars`, `drawKey`/`extraKey`/`prizeRef`). Modelos `SorteoEntry` (anotados; único userId+key), `SorteoScore`
+  (puntaje por período; único key+periodKey+userId), `SorteoTicket` (números correlativos; único key+periodKey+n), `SorteoCounter`
+  (contador atómico), `SorteoImage` (fotos de premios en la base, ≤600 KB).
+- **Motor `_sorteoTick` (cada hora, 1ª a los 3 min):** lock `_sorteoLock('tick')` (Config `srtlock_*`, atómico; si la base falla NO corre —
+  distinto de `_cronClaim`). Toma los que cargaron en el período (`SORTEO_REAL_DEP`), pide apostado/bono a 1girox
+  (`getPlayersStatsBatch`, ≤100 por request, tramos ≤85 días), guarda el acumulado por día (`cum`), calcula puntos y emite la DIFERENCIA de
+  tickets (nunca bajan). Batch caído ⇒ tira y no toca puntajes. Diag en `Config['sorteodiag']` (`runs['<key>']` y `runs['<key>:prev']`).
+  **#271b:** el lock tiene DUEÑO (`_sorteoLock` devuelve un token; `_sorteoLockRenew` lo renueva por sorteo; `_sorteoUnlock` sólo suelta el
+  propio). Lo que ya tiene cada cliente sale de CONTAR sus `SorteoTicket` (no del puntaje guardado) y cada ticket lleva `seq` (su número de
+  orden del cliente) con índice único parcial `{key, periodKey, userId, seq}`: aunque se corte antes de guardar puntajes o dos instancias
+  emitan a la vez, no se duplican tickets. El mensual procesa también el **mes que cerró** (`prevPeriod`): lo puntúa hasta su fin, publica su
+  huella y lo revela (antes el mensual nunca cerraba). Anotados = `joinedAt ≤ fin del período` (anotarse tarde no entra al mes cerrado).
+  "Recalcular" = sólo admin general y respeta `Config['sorteos'].enabled`. Índice de `SorteoScore` igual al orden del ranking
+  (`points, wagered, firstDepositAt`); `GET /api/sorteos` cachea 60 s la parte común por período (`_sorteoPubCache`, se limpia en cada tick).
+- **Sorteos verificables:** registro en `Config['sorteodraws']` escrito POR CAMPO (`value.<llave>`) con escrituras condicionales
+  (`_sorteoDrawSaveIf`): huella una sola vez (`seedHash $exists:false`), revelado una sola vez (`revealedAt: null`; sólo quien lo escribe
+  avisa al ganador). **#271b — LISTA CONGELADA y tiempos fijos (sin "adelantar"):** al publicar la huella se guarda en un doc aparte
+  (`Config['srtfrz:<llave>:<hash16>']`, `$setOnInsert`) la lista de tickets que pueden ganar — de anotados hasta el corte (fin del período; en
+  el quincenal, la hora de la huella), sin bloqueados / radar (`fraudFlags`) / staff / **multicuenta por banco** (`BankMovement.fromKey`
+  compartido con otro `matchedUserId`, sin contar nuestros titulares — `_ourHolderNames` / `_isOurHolder`, agregados en el #360; `_sorteoBadUsers`) — y en el acta `count`, `total`, `eligHash =
+  listHash(lista)`, `frozenKey`. Ganador = `lista[drawIndex(seed, llave, count)]` (sha256 mod count: misma chance para cada ticket, sin
+  "pasa al siguiente"). Tiempos en `sorteos.js`: `FREEZE_H=6` (huella del 1° premio 6 h después del cierre), `REVEAL_H=48` (semilla 48 h
+  después de `publishAt` = `revealAt`), `MIN_GAP_H=12` (entre huella y semilla, en todos), `MID_REVEAL_HOUR=20` (quincenal: huella al empezar
+  el día, semilla desde las 20 h ART). `commitBlock` / `revealBlock` lo validan para el motor Y para el panel (el `early` se ignora). El panel
+  nunca recibe la semilla antes de revelar (`_sorteoNoSeed`). El 2° y 3° premio se congelan con la huella (`rankTop`, top 5 elegibles) y al
+  revelar se guardan en `rank` (sin el ganador del 1°): la app y el panel leen eso, no recalculan. El panel opera sobre el mes anterior con
+  `periodKey` (`period.prevKey`); el Gran Sorteo sólo sobre su período.
+  **SORTEO EXTRA**: también huella → semilla (`POST …/draw-extra {periodKey, step:'commit'|'reveal'}`): la huella congela `[[userId,
+  username]]` ordenada por id (`eligHash` = `listHash` de `idHash(userId)`, #271c), la semilla va ≥12 h después; una sola vez, sin repetir (ni
+  con `redo`), y sin revelar no se paga. Mezcla: `extraShuffle(lista, semilla, llave)` = Fisher–Yates con sha256(semilla|llave|shuffle)
+  encadenado (`EXTRA_METHOD`). **No** arranca de sha256(semilla): esa ES la huella pública y dejaría calcular los ganadores antes de revelar.
+- **#271c — robustez del registro y del motor:**
+  - `Config['sorteodraws']` se crea UNA vez (`_sorteoDrawsEnsure`, `$setOnInsert`) y después todo es `updateOne` SIN upsert: condición no
+    cumplida = `matchedCount 0`. `_sorteoDrawCommit` devuelve SIEMPRE lo guardado (o tira). La lectura es estricta (`Config.findOne`): si la
+    base falla, la pasada del motor se saltea (no re-puntúa un período ya publicado).
+  - Lista congelada en PARTES de 20.000 (`<fk>:<i>`, `SORTEO_FROZEN_CHUNK`) + cabecera `<fk>` `{chunks, count}` escrita al final; nunca
+    llega a los 16 MB. Es también la página de `GET /api/sorteos/:key/frozen`.
+  - El acta guarda al publicar: `amount` (quincenal), `prize` (1° premio), `revealAt` (hora de revelado: `revealBlock` usa la del acta) y
+    `excluded` (hasta 200 `{userId, username, why}`) + `excludedCount`. Revelar y pagar usan el monto del acta, no la config.
+  - 2° y 3° (`_sorteoRankTop`): primero los anotados hasta el corte, después el ranking entre ellos (`userId $in`), de a 50, hasta 5 sin excluir.
+  - ACTIVACIÓN: `Config['sorteoactivated'].<sorteo>` = primera pasada del motor con todo prendido y sin PRÓXIMAMENTE. Un período que terminó
+    antes nunca se puntúa ni se sortea (motor y panel: `_sorteoPeriodFor`, que además rechaza meses antes de `startMonth`). Con
+    `comingSoon` el motor no emite tickets ni publica nada; el panel tampoco publica huellas.
+  - Lock del motor: al terminar queda "descansando" (`value.done`, `_sorteoLockRest`) hasta 50 min después del arranque: con N instancias
+    hay UNA pasada por hora. "Recalcular" (`_sorteoTick({manual:true})`) puede tomarlo igual. Los locks de pago y revelado se BORRAN al
+    terminar (`_sorteoLockDrop`).
+  - Pago: si la Transaction del premio no se puede crear, 502 "reintentá" y NO se marca `paid` (la reference fija hace seguro el reintento);
+    "ya pagado" sin Transaction la crea (`_sorteoPrizeTx`).
+  - `publishHour` validado 0–23 (`pubHour`; 0 es medianoche) en `normalize` y en el PUT (400).
+  - Índice `BankMovement {matchedUserId, matchStatus}` para la multicuenta por banco.
+- **Premios en plata** (SORTEO EXTRA y quincenales): SOLO desde el panel, admin general, `POST /api/admin/sorteos/:key/pay`
+  `{kind:'extra'|'mid', periodKey, date?, userId}` → `girox.creditGift(username, monto, { rolloverX: cfg.payout.rolloverX, reference:
+  prizeRef(...), description:'REGALO — Premio del …', ignoreGlobalRollover:true })` (#271d: flujo propio "Premios de sorteos", el rollover
+  GLOBAL NO lo pisa; 0 = retirable. Este repo no tiene `GIFT_ROLLOVER_FLOWS` por flujo: el control es el campo del panel de Sorteos). **#271d — pago en pasos:** creditGift → `credited.<userId>` (`{at, amount, creditedAs, rolloverApplied, mergedOld, txId}`,
+  condicional) ANTES de la Transaction → Transaction con id FIJO `srt-<ref>` (E11000 = ya existe) → `paid.<userId>`. Un reintento con
+  `credited` NO vuelve a llamar a creditGift (con rollover > 0 iría por otra rama — unificar / depósito / bono0 — con otro payload para la
+  misma reference). Toda falla después de acreditar ⇒ 502 "reintentá" + `payErr`. El aviso `/sys_sorteo_paid` sale cuando ESTA llamada
+  escribió `paid` (aunque 1girox diga duplicate) con `{rollover}` = `_rolloverNoteText(rolloverApplied)` (si el texto de COMANDOS no la
+  tiene, se agrega al final). Las Bases dicen el rollover real (`prizeRolloverText`). Lock `pay-<ref>` de 6 min; marca
+  `value.<llave>.paid.<userId>` CONDICIONAL (#271b: sólo si `winner.userId` / `winners.userId` sigue siendo ese cliente y no estaba pagado;
+  si no, `alreadyPaid` o 409); falla ⇒ `payErr.<userId>` + 502 "reintentá" (misma reference ⇒ 1girox responde `duplicate`, nunca dos
+  pagos). Transaction `type:'bonus'`, `metadata.source:'sorteo_prize'`, `metadata.sorteoRef` (no se duplica) + `_giftMeta`. Aviso al cliente
+  `/sys_sorteo_paid`. Los premios en especie (1°, 2°, 3°) se entregan a mano (nota interna en el chat del ganador).
+- **Rutas:** app `GET /api/sorteos` (con `extraDraw`: huella, cantidad y huella de la lista del EXTRA desde que se publica),
+  `GET /api/sorteos/:key/frozen?kind=main|mid|extra&periodKey&date&page` (#271c, "ver lista": números de ticket; en el EXTRA `idHash` + nombre
+  tapado, nunca userId ni usuario; caché 10 min por página; la PWA recalcula la huella con `crypto.subtle`), `POST /api/sorteos/:key/join` (400 con el período cerrado; requisitos: app, notificaciones, celular VERIFICADO (`phoneVerified`), una carga, cuenta con 7 días,
+  y opcional "Comunidad" = la clave `telegram` de los requisitos, link `/go/comunidad`), `GET /api/sorteos/img/:id`.
+  Panel (`adminMiddleware`; editar/sortear/acreditar/aviso = admin general): `GET|PUT /api/admin/sorteos`, `POST …/prize-image`, `…/recalc`,
+  `GET …/:key/tickets`, `POST …/:key/draw/:step` (commit|reveal), `…/:key/draw-extra`, `…/:key/pay`, `…/explain`, `GET …/stats`,
+  `POST …/nudge/run`, `POST …/:key/reactivate` (#271d). `…/draw-extra` acepta `step:'discard'` (#271d): borra
+  una huella del EXTRA publicada con un `method` distinto de `EXTRA_METHOD`, sólo sin revelar ni acreditar; revelar una así da 409
+  `OLD_METHOD`. "ver lista" (`/frozen`) pide además `Config['sorteos'].enabled` y el sorteo prendido; página fuera de rango ⇒ 404; se
+  cachean sólo las páginas (por `frozenKey`, inmutables) y el acta se lee en vivo. `idHash(userId, llave|semilla)`: con sal secreta
+  hasta revelar.
+- **Aviso semanal** (`_sorteoNudgeTick`, cada 10 min): lunes ART, 12 h y 19 h (`/sys_sorteo_nudge`) a quien cargó en 30 días y no se
+  anotó al mensual; 10 h historia SÓLO si `featureFlags.stories`. **#271b:** sale como LOTE sin regalo por `_createNotifBatchFromBody`
+  (`giftType:'none'`, `dailyCap:1`, `monthlyCap` del Centro de avisos, `link:'/?open=sorteos'`): pasa por los topes, `notifPrefs` y fatiga.
+  El lock se toma ANTES de leer `Config['sorteonudgelast']` (estado por día/franja).
+- **#271d — activación y motor:** `Config['sorteoactivated']` = `{ <sorteo>: ISO, by: { <sorteo>: motivo }, lastOk: { <sorteo>: ISO } }`.
+  "⏮ Reiniciar activación" (admin general) la pone en "ahora". El motor la reinicia solo si `lastOk` es anterior al inicio de un período
+  que ya cerró (no corrió un período entero). Una pasada que no hizo nada (interruptor de adentro apagado, error general) suelta el lock;
+  sólo una pasada completa lo deja descansando. Prender "Sorteos visibles" en el PUT dispara una pasada (`_sorteoKick`, sin esperar).
+  `_sorteoDrawSaveIf` recrea `Config['sorteodraws']` y reintenta una vez si el doc no existe.
+- **Config:** `PUT /api/admin/sorteos` y `…/prize-image` leen la config con `_sorteosCfgStrict()` (si la base falla ⇒ 503, nunca mezclan
+  sobre los defaults). No se cambian inicio/fin del Gran Sorteo con tickets emitidos en el período actual (400).
+- **Reglas que NO cambian (decisión del owner):** el SORTEO EXTRA exige N cargas en el período (`extra.minDeposits`, 10 por defecto); se
+  documenta, no se toca.
+  Tilde `nudge.enabled` y "Mandar ahora" en la sección.
+- **Soporte:** botón "🏆 Explicación del sorteo" en el header del chat → `POST /api/admin/sorteos/explain` → `_sendUserSystemMessage` con
+  `metadata.action:'sorteos'` (texto `/sys_sorteo_explain` con las vars de `explainVars`); `chat.js` pinta el botón que abre el sorteo
+  (`GET /api/messages/:userId` ahora proyecta `metadata`). El botón `.srt-chat-btn` de la PWA sólo se ve con `html.srt-on` (lo pone
+  `js/sorteos.js` cuando hay sorteos visibles). Comandos nuevos: `/sys_sorteo_explain`, `/sys_sorteo_winner`, `/sys_sorteo_paid`,
+  `/sys_sorteo_nudge`.
+- **PWA:** `public/js/sorteos.js` (`VIP.sorteos = {init, load, open, close, join, step, terms, termsClose}`; arma su propia ventana
+  `#srtModal`), `public/css/sorteos.css`. Entradas: ☰ `#menuSorteosBtn`, tarjetas `#srtHomeCards` en `#homePanel`, push `/?open=sorteos`
+  (también `vip-open` del SW), historia `app:sorteos`, botón del chat. `VIP.ui.showChatScreen` llama `VIP.sorteos.init()`.
+- **Panel:** sección `#sorteosSection` (`loadSorteos` y compañía al final de admin.js): config, fotos, Participando / Anotados / Tickets /
+  Sorteo (actas + 💸 del quincenal) / SORTEO EXTRA (💸 Acreditar por ganador) / 📈 ¿Sirve?.
+- Tests: `scripts/test-sorteos-rules.js`, `test-sorteos-server.js`, `test-sorteos-front.js`.
+- **Checklist para replicar en otra app** (copiar desde BUFFALOGIROX; cada punto se busca por `#271`):
+  1. Archivos nuevos: `src/services/sorteos.js`, modelos `src/models/Sorteo{Entry,Score,Ticket,Counter,Image}.js`, `public/js/sorteos.js`,
+     `public/css/sorteos.css`, tests `scripts/test-sorteos-{rules,server,front}.js`.
+  2. `src/services/featureFlags.js`: flag `sorteos` (apagado de fábrica) + `/api/config/access` → `features.sorteos`.
+  3. `server.js`: el bloque entero entre `// ===== #271 SORTEOS` y `// ===== fin #271 SORTEOS =====` (antes del SPA fallback y DESPUÉS de
+     `authMiddleware`: TDZ). Trae sus crons (`_sorteoTick` cada hora, `_sorteoNudgeTick` cada 10 min). Fuera del bloque:
+     (en apps con `STAFF_SECTION_API`: la entrada `sorteos`; acá no existe); los 4 comandos `/sys_sorteo_{explain,winner,paid,nudge}` en la lista de comandos del sistema;
+     `GET /api/messages/:userId` proyectando `metadata`; `link` de NotifBatch en `_createNotifBatchFromBody` y en el motor de la cola de lotes (acá el `Message.create` + `sendPushIfOffline` del destinatario; en BUFFALOGIROX `_processNotifBatchRecipient`).
+  4. Modelos existentes: `NotifBatch.link`; índice `BankMovement {matchedUserId, matchStatus}`.
+  5. PWA: `index.html` (link del CSS, script, botón ☰ `#menuSorteosBtn`, tarjetas `[data-srt-cards]`), `ui.js` (`showChatScreen` →
+     `VIP.sorteos.init()`), `chat.js` (botón de `metadata.action:'sorteos'`), `stories.js` (`app:sorteos`), SW (`/?open=sorteos`) + bump.
+  6. Panel: `adminprivado2026/index.html` (ítem `data-feature="sorteos"`, `#sorteosSection`, botón `#btnSorteoExplain` en el header del
+     chat), bloque de Sorteos al final de `admin.js` (+ `applySorteoExplainToChatHeader` al abrir un chat), `admin.css`, bump del SW.
+  7. Adaptar por app (decidir con el owner): requisito "Comunidad" (`telegram` en requisitos; link de la comunidad del equipo), EQUIPOS
+     (marca por equipo en las Bases, staff de equipo), la función de PLATA de la plataforma (acá `girox.creditGift` con reference fija;
+     en apps con `plat.*` va por `plat.creditUserBalance` con `opts.reference` y su flujo de rollover), verificación del celular (campo
+     `phoneVerified` u otro), multicuenta por banco (`BankMovement.fromKey` / `_ourHolderNames`; en otras apps puede ser `duplicateOf`),
+     `getNotifCenterConfig` / topes del Centro de avisos, y si existe `GIFT_ROLLOVER_FLOWS` (sumar `sorteo` ahí en vez del campo propio).
+  8. Correr los 3 tests, `node --check`, `check-tdz` y la búsqueda de `function` duplicadas.
+- **Diferencias con BUFFALOGIROX (adaptaciones del #360, lo mínimo que esta app obliga):**
+  - **Sin EQUIPOS:** no hay `teamService` ni marca por equipo. `_sorteoBrandFor()` devuelve la marca fija `SORTEO_BRAND = 'CARGAS 1GIROX'`
+    (Bases); la Comunidad es una sola (`communityUrl: '/go/comunidad'`); `_isGeneralAdminReq(req)` = `role === 'admin'`; el botón
+    "🏆 Explicación del sorteo" no filtra por staff de equipo.
+  - **Sin `STAFF_SECTION_API`** (acá no hay permisos de staff por sección): las rutas del panel pasan por `adminMiddleware` (admin,
+    depositor, withdrawer, comunidad) y lo sensible (config, sortear, acreditar, aviso, recalcular, reiniciar) por `_sorteoOwnerOnly`.
+  - **Ayudas nuevas FUERA del bloque** (justo antes de `// ===== #271 SORTEOS`; allá ya existían por otras funciones):
+    `_isGeneralAdminReq`, `_rolloverNoteText(x)` (nota del rollover REAL; con el texto de esta app: el rollover se cumple con cualquier
+    juego, igual que `buildRolloverVars`), `_sendUserSystemMessage(user, content, {metadata, push})` (mensaje del sistema + sockets +
+    push, con `metadata` para el botón del chat), `BANK_IDENTITY_STATES`, `_ourHolderNames()` (config hgcash + `Config['cbu']` + todas
+    las cuentas hgcash / Finpro del panel; sin la lista a mano `Config['ourHolders']` ni la caché de Finpro, que acá no existen) y
+    `_isOurHolder`.
+  - **Texto del rollover:** `sorteosRules.prizeRolloverText` y `_rolloverNoteText` NO dicen "las apuestas en deportes no suman" (eso es
+    de BUFFALOGIROX): usan el criterio de esta app ("cualquier juego: slots, casino en vivo o deportes").
+  - **PWA:** el paso "hacé una carga" abre el asistente del casino (`VIP.ui.casinoBotGo('deposit')`; acá no hay `depositModal`); el
+    botón ☰ va antes de "Mis Referidos" (acá no hay ítem de Ruleta diaria en el menú) y las tarjetas `#srtHomeCards` después de
+    `#giftClaimCard`. Scripts con `?v=360`.
+  - **Panel:** el cliente del chat abierto lo guarda `applySorteoExplainToChatHeader` en `_srtChatUser` (acá no existe
+    `window._chatUserInfo`).
+  - **Resultados ambiguos:** `giroxService` de esta app no devuelve `ambiguous` ni hay `_alertMoneyAmbiguous`: una acreditación sin
+    confirmar da 502 "reintentá" + `payErr`, y el reintento usa la MISMA reference (1girox responde `duplicate`).
+  - **No toca** la ruleta de bienvenida, el bono de 1ª carga ni el bono general: los sorteos no se enganchan en ningún flujo de carga
+    (sólo LEEN `Transaction` y los stats de 1girox).
+- **Sin replicar de PICA ROJA (no existe acá):** publicaciones en el canal de Telegram, ranking del bot, historia con foto automática y
+  audiencia, tilde en el Centro de avisos, puntos por misiones (`MissionClaim`), estadística en INICIO con PIN, píldora del casino / mini
+  hoja / panel en línea, migraciones (#981).
 
 
 ## 11. Finpro: segundo banco con API (hasta 3 cuentas) + "Bancos automáticos" + rotación (#349, réplica #202–#216 de AUTOREEMBOLSOSjygactivo)
