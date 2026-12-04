@@ -8527,6 +8527,10 @@ async function loadGeneralDepositBonusCfg() {
         const set = (id, v) => { const el = document.getElementById(id); if (el) { el.value = v == null ? '' : v; if (!el._wired) { el._wired = true; el.addEventListener('input', () => { _gbState.expired = false; _gbPreview(); }); } } };
         set('gbPct', c.pct); set('gbCap', c.capArs); set('gbExcess', c.excessPct); set('gbUntil', c.untilDate); set('gbRollover', c.rolloverX); set('gbMaxBal', c.maxBalanceArs || '');
         const en = document.getElementById('gbEnabled'); if (en) en.checked = c.enabled === true;
+        // #359b: guardar es solo del admin general (el server igual lo exige): para el resto, el botón no se muestra.
+        const _gbIsAdmin = !!(currentAdmin && currentAdmin.role === 'admin');
+        const sb = document.getElementById('gbSaveBtn'); if (sb) sb.style.display = _gbIsAdmin ? '' : 'none';
+        if (en) en.disabled = !_gbIsAdmin;
         _gbPreview();
     } catch (_) { if (form) form.style.display = 'none'; if (header) header.style.display = 'none'; }
 }

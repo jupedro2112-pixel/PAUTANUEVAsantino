@@ -1254,8 +1254,11 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
   Devuelve `{ amount, pct, mult, rule, skippedNote, uncheckedNote, rangeNote }`; las notas las emite el llamador con la carga acreditada.
 - **Carga manual (`/api/admin/deposit`):** `competing` = el bonus que tipeó el cajero, o el automático reservado por la cadena
   (ruleta bienvenida → diaria → 1ª carga → historia → lote) o, si no se reservó lote, `_peekAutoPromoAmount` (% de un lote vigente
-  sin reservarlo). Si gana el general: se REVIERTEN las reservas (`revertWelcome/DailyRoulettePercent`, `revertFirstChargeBonus`,
-  `revertStoryBonus`, `revertAutoPromoPercent`) y la carga va solo con el general; con el general no se marca usada la ruleta del
+  sin reservarlo; solo consulta la base si el general está activo). Si gana el general: se REVIERTEN las reservas
+  (`revertWelcome/DailyRoulettePercent`, `revertStoryBonus`, `revertAutoPromoPercent`) y la carga va solo con el general. ⚠️ La 1ª carga
+  NO se revierte (#359b): se retiene (`_fcbHeldByGen` / `_fcbHgHeld`) porque `revertFirstChargeBonus` también reabre la ruleta de
+  bienvenida (#286) y el cliente cobraba un segundo regalo de bienvenida; solo se revierte si la CARGA falla (no si falla solo el bono).
+  Si el bono que tipeó el cajero perdió, no se crea su Bonificación "incluida en depósito"; con el general no se marca usada la ruleta del
   "bonus manual", ni la PromoBonus del cliente, ni el premio del fueguito. Aplica a TODA carga manual (también "sin transferencia").
 - **Carga automática (`hgcashAutoCarga`, hgcash y Finpro):** igual, con `competing` = el bono reservado (o el lote peek). Multicuenta
   por banco (`_dupBank`) ⇒ sin general.
@@ -1266,6 +1269,10 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
 - ⚠️ Decisiones del owner (BUFFALOGIROX, 2026-12-04), quedan así: un general con rollover sobre un bono activo PISA lo que quedaba
   del anterior (lo hace 1girox); el general se aplica a toda carga manual. Si el general le gana al bono de 1ª carga, ese se pierde
   (la carga siguiente ya no es la primera). Sin cartel en la PWA: el cliente lo ve en el mensaje de la carga.
+- **Apagar** (`POST` con `enabled !== true`) guarda `enabled:false` con la config vigente SIN validar nada (nunca falla, #359b); al
+  guardar prendido, el rollover se valida con `getPlatformConfig({ force: true })`. Botón Guardar solo visible para `role === 'admin'`.
+- **Carga automática acreditada con error local** (`charged` ya en true): el movimiento pasa a `auto_charged` + `chargeError`
+  "ACREDITADA …" (no `needs_review`, que se podría volver a cargar) + nota "NO la cargues de nuevo"; el cierre diario lo marca (#359b).
 - Test: `node scripts/test-general-bonus.js`.
 
 ## Cronograma de campañas programadas (#327, réplica del #190 de AUTOREEMBOLSOSjygactivo)

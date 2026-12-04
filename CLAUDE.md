@@ -219,7 +219,8 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - **Bono general de carga (#359, réplica #267/#268/#270 de BUFFALOGIROX):** `Config['generalDepositBonus']` (COMANDOS, apagado por
   defecto, fecha de fin obligatoria, se apaga solo). `_generalBonusFor(user, monto, competing)` decide sin reservar nada: VA EL MAYOR
   contra el bono que la carga ya llevaba (cajero, o el automático reservado — ruleta / 1ª carga / historia / lote — o un lote vigente);
-  si gana, el llamador REVIERTE las reservas. Un flujo de carga nuevo tiene que repetir eso (y respetar el recorte a
+  si gana, el llamador REVIERTE las reservas — **salvo la de 1ª carga, que se RETIENE** y solo se revierte si la carga falla (#359b:
+  revertirla reabre la ruleta de bienvenida = segundo regalo). Un flujo de carga nuevo tiene que repetir eso (y respetar el recorte a
   `fixed_min/fixed_max`, el saldo máximo y el rollover propio con `ignoreGlobalRollover`). En la carga automática un `duplicate` con
   bono distinto al calculado no liquida nada (`_hgDupUnsure`). Detalle en `docs/ARCHITECTURE.md` "Bono general de carga".
   Test: `node scripts/test-general-bonus.js`.

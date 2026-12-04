@@ -3250,6 +3250,7 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
     const _genHg = _dupBank ? { amount: 0 } : await _generalBonusFor(user, Number(amount), Math.max(_hgBonus, _loteHg.claimed ? 0 : await _peekAutoPromoAmount(user, Number(amount))));
     const _genHgBonus = _genHg.amount > 0 ? _genHg.amount : 0;
     let _genHgReplaced = '';
+    let _fcbHgHeld = false; // #359b: 1ª carga reservada que perdió contra el general (se conserva salvo que la carga falle)
     if (_genHgBonus > 0) {
       if (_rouHg.claimed) {
         _genHgReplaced = `la ruleta ${_rouHgKind === 'daily' ? 'diaria' : 'de bienvenida'} +${_rouHg.pct}% (sigue pendiente)`;
@@ -3257,7 +3258,11 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
         else await revertWelcomeRoulettePercent(user.id, 'auto-hgcash');
         _rouHg = { pct: 0, claimed: false }; _rouHgBonus = 0;
       }
-      if (_fcbHg.claimed) { _genHgReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; await revertFirstChargeBonus(user.id); _fcbHg = { bonus: 0, claimed: false }; }
+      // #359b (auditoría): el bono de 1ª carga NO se revierte cuando gana el general. Es el MISMO regalo que la ruleta de
+      // bienvenida (#286) y revertirlo la dejaba girable: como después de esta carga ya no es la primera (`prior > 0`), el
+      // cliente giraba la ruleta y se llevaba un SEGUNDO regalo de bienvenida. La marca (y la ruleta usada) quedan; solo se
+      // revierte si la CARGA misma falla (marca retenida, ver el fallo de la carga).
+      if (_fcbHg.claimed) { _genHgReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; _fcbHgHeld = true; _fcbHg = { bonus: 0, claimed: false }; }
       if (_stHg.claimed) { _genHgReplaced = `la historia +${_stHg.pct}% (sigue pendiente)`; await revertStoryBonus(user.id, _stHg); _stHg = { pct: 0, claimed: false }; _stHgBonus = 0; }
       if (_loteHg.claimed) { _genHgReplaced = `el lote ${_loteHg.label || ''} (sigue vigente)`; await revertAutoPromoPercent(_loteHg); _loteHg = { pct: 0, claimed: false }; _loteHgBonus = 0; }
       _hgBonus = _genHgBonus;
@@ -3275,7 +3280,7 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
         if (_rouHgKind === 'daily') await revertDailyRoulettePercent(user.id, _rouHg.pct, _rouHg.label);
         else await revertWelcomeRoulettePercent(user.id, 'auto-hgcash');
       }
-      if (_fcbHg.claimed) await revertFirstChargeBonus(user.id);
+      if (_fcbHg.claimed || (_fcbHgHeld && !result.ambiguous)) await revertFirstChargeBonus(user.id); // #359b: una sola vez (claimed y held se excluyen)
       if (_stHg.claimed) await revertStoryBonus(user.id, _stHg); // #339
       if (_loteHg.claimed) await revertAutoPromoPercent(_loteHg);
       if (chargeLocked) { try { await HgcashCharge.deleteOne({ chargeKey }); } catch (_) {} }
@@ -3473,6 +3478,15 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
       // La carga YA se acreditó; el error fue en un paso posterior (mensaje/transacción).
       // NO reintentar (sería doble carga). Solo dejamos constancia.
       logger.error(`[hgcash] carga OK pero falló paso posterior user=${user.username}: ${e.message}`);
+      // #359b (réplica #270c de BUFFALOGIROX): con `charged` marcado apenas la plataforma confirma, un error de base posterior
+      // dejaba el movimiento en 'claiming' para siempre, sin Transaction y sin aviso. Pasa a 'auto_charged' con chargeError
+      // (NO a 'needs_review', que se puede volver a asignar y cargar desde la bandeja); sin transactionId, el cierre diario la
+      // marca para revisar. Nunca se vuelve a cargar sola: la plata ya entró.
+      try {
+        await BankMovement.updateOne({ movementId: movement.movementId, matchStatus: { $in: ['claiming', 'pending'] } },
+          { $set: { matchStatus: 'auto_charged', matchedUserId: user.id, matchedUsername: user.username, chargeError: `ACREDITADA en la plataforma, pero falló el registro local: ${String(e.message).slice(0, 200)}` } });
+      } catch (_) {}
+      try { await _emitAdminOnlyChatNote(user.id, user.username, `🛑 La transferencia de ${dataDesc} YA SE ACREDITÓ en la plataforma, pero falló el registro interno (${String(e.message).slice(0, 120)}). NO la cargues de nuevo: el cierre diario la va a marcar. Revisá si falta registrar la carga o algún bono.`); } catch (_) {}
     } else {
       // La carga no llegó a confirmarse → liberar el candado y dejarlo reintentable.
       if (chargeLocked) { try { await HgcashCharge.deleteOne({ chargeKey }); } catch (_) {} }
@@ -11194,6 +11208,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
     const _gen = await _generalBonusFor(user, amount, _genCompeting);
     const _genBonus = _gen.amount > 0 ? _gen.amount : 0;
     let _genReplaced = '';
+    let _fcbHeldByGen = false; // #359b: 1ª carga reservada que perdió contra el general (se conserva salvo que la carga falle)
     if (_genBonus > 0) {
       if (_agentBonusTyped > 0) _genReplaced = `el bonus de $${_agentBonusTyped.toLocaleString('es-AR')} que puso el cajero`;
       if (_roulClaimed) {
@@ -11202,7 +11217,9 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
         else await revertWelcomeRoulettePercent(user.id, _roulBy);
         _roulClaimed = false; _roulPct = 0;
       }
-      if (_fcbClaimed) { _genReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; await revertFirstChargeBonus(user.id); _fcbClaimed = false; _fcbBonus = 0; }
+      // #359b (auditoría): la 1ª carga NO se revierte cuando gana el general (es el mismo regalo que la ruleta de bienvenida,
+      // #286: revertirla dejaba girar la ruleta y cobrar un SEGUNDO regalo de bienvenida). Solo se revierte si la carga falla.
+      if (_fcbClaimed) { _genReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; _fcbHeldByGen = true; _fcbClaimed = false; _fcbBonus = 0; }
       if (_stClaim) { _genReplaced = `la historia +${_stPct}% (sigue pendiente)`; await revertStoryBonus(user.id, _stClaim); _stClaim = null; _stPct = 0; }
       if (_loteClaim) { _genReplaced = `el lote ${_loteClaim.label || ''} (sigue vigente)`; await revertAutoPromoPercent(_loteClaim); _loteClaim = null; _lotePct = 0; }
       _autoBonus = 0;
@@ -11231,6 +11248,11 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
     // Ídem bono de PRIMERA CARGA: si la carga o el bono fallaron, se revierte la
     // marca para que el cliente pueda recibirlo en su primera carga exitosa.
     if (_fcbClaimed && (!result.success || result.bonusFailed)) {
+      await revertFirstChargeBonus(user.id);
+    }
+    // #359b: la 1ª carga que perdió contra el general solo vuelve si la CARGA no entró (si el bono general falló, la carga
+    // sí entró: ya no es la primera y revertirla solo reabriría la ruleta de bienvenida). Excluye con lo de arriba.
+    if (_fcbHeldByGen && !result.success && !result.ambiguous) {
       await revertFirstChargeBonus(user.id);
     }
     // Ídem bono de HISTORIA (#339): si no entró, vuelve a quedar pendiente (mientras no venza).
@@ -11277,7 +11299,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       if (bonusRequested && !bonusActuallyApplied) {
         logger.error(
           `[deposit] BONUS FALLÓ user=${user.username} ` +
-          `amount=$${amount} bonus=$${bonus} agent=${req.user?.username || '?'} ` +
+          `amount=$${amount} bonus=$${_effectiveBonus}${_genBonus > 0 ? ' (bono general)' : ''} agent=${req.user?.username || '?'} ` +
           `error=${bonusJgResult?.error || 'sin detalle'}`
         );
       }
@@ -11596,7 +11618,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       if (newBalance !== null) {
         // #282: bono + ROLLOVER para el cartel de la PWA.
         const _bp = { balance: newBalance };
-        if (_effBonusApplied > 0) { _bp.bonusAmount = _effBonusApplied; try { _bp.rolloverX = await applyGlobalRollover(await getGiroxBonusMultiplier()); } catch (_) {} }
+        if (_effBonusApplied > 0) { _bp.bonusAmount = _effBonusApplied; try { _bp.rolloverX = (_genBonus > 0 && _gen.mult != null) ? _gen.mult : await applyGlobalRollover(await getGiroxBonusMultiplier()); } catch (_) {} } // #359b rollover propio del bono general
         io.to(`user_${user.id}`).emit('balance_updated', _bp);
       }
 
@@ -11637,14 +11659,15 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
         metadata: bonusRequested && !bonusActuallyApplied ? {
           // Trazabilidad: agente pidió bonus pero no entró. Sirve para reportes
           // de discrepancias y para que el admin sepa que hubo intento fallido.
-          requestedBonus: parseFloat(bonus),
+          requestedBonus: _effectiveBonus, // #359b: el bono que se pidió de verdad (general / automático / cajero)
           bonusFailureReason: bonusJgResult?.error || 'desconocido'
         } : null,
         timestamp: new Date()
       });
 
       // Registrar bonificación como transacción separada solo si fue acreditada correctamente en JUGAYGANA
-      if (parseFloat(bonus) > 0 && bonusJgResult?.success) {
+      // #359b: si el bono del cajero perdió contra el general, NO se registra (el general ya tiene su Bonificación propia).
+      if (parseFloat(bonus) > 0 && bonusJgResult?.success && !(_genBonus > 0)) {
         await Transaction.create({
           id: uuidv4(),
           type: 'bonus',
@@ -14485,6 +14508,8 @@ async function getGeneralDepositBonusConfig() {
 // cuando la carga no reservó el lote (porque ganó la ruleta / 1ª carga / historia por prioridad).
 async function _peekAutoPromoAmount(user, amount) {
   try {
+    // #359b: solo sirve para competir con el bono general — sin el general activo no se consulta la base.
+    if (!(await getGeneralDepositBonusConfig()).active) return 0;
     const uname = String((user && user.username) || '').toLowerCase();
     if (!uname) return 0;
     const now = new Date();
@@ -14578,6 +14603,16 @@ app.post('/api/admin/general-deposit-bonus', authMiddleware, adminMiddleware, as
   try {
     if (req.user.role !== 'admin') return res.status(403).json({ error: 'Solo admin general' });
     const b = req.body || {};
+    // #359b (réplica #270c de BUFFALOGIROX): APAGAR nunca puede fallar. Antes, apagar volvía a validar el rollover contra la
+    // plataforma (el panel reenvía el guardado) y los %: con 1girox caído o un valor viejo inconsistente daba 400 y el bono
+    // SEGUÍA regalando plata. Apagado ⇒ se guarda enabled:false conservando la config vigente, sin validar nada.
+    if (b.enabled !== true) {
+      const cur = await getGeneralDepositBonusConfig();
+      await Config.set('generalDepositBonus', { enabled: false, pct: cur.pct, capArs: cur.capArs, excessPct: cur.excessPct, untilDate: cur.untilDate || null, rolloverX: cur.rolloverX, maxBalanceArs: cur.maxBalanceArs }, req.user.username);
+      logger.info(`[bono-general] OFF (por ${req.user.username})`);
+      const c0 = await getGeneralDepositBonusConfig();
+      return res.json({ success: true, ..._generalBonusPublic(c0) });
+    }
     let pct = Math.round(Number(b.pct));
     const capArs = Math.round(Number(b.capArs) || 0), excessPct = Math.round(Number(b.excessPct) || 0);
     const maxBalanceArs = Math.round(Number(b.maxBalanceArs) || 0);
@@ -14597,7 +14632,7 @@ app.post('/api/admin/general-deposit-bonus', authMiddleware, adminMiddleware, as
       rolloverX = Math.round(Number(b.rolloverX));
       if (!Number.isFinite(rolloverX) || rolloverX < 0 || rolloverX > 50) return res.status(400).json({ error: 'El rollover tiene que estar entre 0 y 50 (vacío = el general).' });
       try {
-        const cfg = await girox.getPlatformConfig();
+        const cfg = await girox.getPlatformConfig({ force: true }); // #359b: al guardar, la lista fresca (no la copia de hasta 10 min)
         const allowed = (cfg && cfg.success && cfg.config && cfg.config.bonus && Array.isArray(cfg.config.bonus.multipliers)) ? cfg.config.bonus.multipliers.map(Number) : null;
         if (!allowed || !allowed.length) return res.status(400).json({ error: 'No se pudo consultar a la plataforma qué rollover permite. Probá de nuevo en un momento o dejá el rollover vacío (usa el general).' });
         if (!allowed.includes(rolloverX)) return res.status(400).json({ error: `Rollover x${rolloverX} no permitido por la plataforma. Permitidos: ${allowed.join(', ')}.` });

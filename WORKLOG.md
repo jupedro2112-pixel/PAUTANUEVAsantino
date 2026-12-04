@@ -56,6 +56,37 @@ en este repo (el origen pasó dos).
 **Sin corregir (como el origen):** dos transferencias simultáneas del mismo cliente leen el mismo saldo previo; no hay red de "reintentar
 sin bono" si igual llega un `bonus_out_of_range`; si el general le gana al bono de 1ª carga, ese se pierde.
 
+#### 359b. Correcciones de la auditoría independiente del #359 — admin-sw v92
+Regla "auditar antes de replicar": un subagente auditó el `2a205ba` sin la conclusión. Hallazgos corregidos:
+- **MEDIA-ALTA — segundo regalo de bienvenida:** cuando el general le ganaba al bono de 1ª carga se llamaba `revertFirstChargeBonus`
+  ANTES de cargar, y esa función también vuelve la ruleta de bienvenida a `'none'` (son el MISMO regalo, #286). Como después de la carga
+  ya no es la primera (`prior > 0`), el 100% de 1ª carga no vuelve nunca, pero la ruleta sí quedaba girable ⇒ un SEGUNDO regalo de
+  bienvenida. Ahora, si gana el general, la reserva de 1ª carga se CONSERVA (`firstChargeBonusDone` y la ruleta "usada" quedan) en
+  `_fcbHeldByGen` (manual) / `_fcbHgHeld` (automática) y solo se revierte si la CARGA misma falla (`!result.success`, nunca con
+  `result.ambiguous` — 1girox hoy no lo devuelve, queda como resguardo). Si solo falla el bono general (la carga entró) NO se revierte.
+  En la automática la reversión está en un solo `if` (reservada o retenida, se excluyen) ⇒ una sola vez por camino de fallo. Un
+  `duplicate` dudoso tampoco la revierte (la carga entró). Si `depositToUser` TIRA excepción (camino `catch` sin `charged`) no se
+  revierte nada, como ya pasaba con todas las reservas (pre-existente: se resuelve con el reintento por la misma reference).
+- **MEDIA — Bonificación fantasma (manual):** si el bono que tipeó el cajero perdía contra el general, igual se creaba la Transaction
+  "Bonificación incluida en depósito" por el monto del cajero, además de la del general. Ahora `&& !(_genBonus > 0)`. Además
+  `metadata.requestedBonus` y el log "BONUS FALLÓ" usan el bono EFECTIVO (`_effectiveBonus`, con "(bono general)").
+- **BAJA-MEDIA — cartel de la PWA (manual):** "¡Carga acreditada!" mostraba el rollover global aunque el general fuera con rollover
+  propio; ahora usa `_gen.mult` cuando aplica (como la automática).
+- **BAJA — carga automática acreditada con error local (réplica #270c de BUFFALOGIROX, 649cd8d):** con `charged` adelantado, un error
+  de base posterior dejaba el movimiento en `claiming` para siempre, sin Transaction y sin aviso. Ahora pasa a `auto_charged` con
+  `chargeError` "ACREDITADA en la plataforma, pero falló el registro local…" (NO `needs_review`, que se puede reasignar y cargar de
+  nuevo desde la bandeja; sin `transactionId` lo marca el cierre diario) + nota interna "🛑 … NO la cargues de nuevo".
+- **Réplica del resto de #270c:** APAGAR el bono en `POST /api/admin/general-deposit-bonus` nunca falla (`enabled !== true` ⇒ guarda
+  `enabled:false` con la config vigente, sin validar ni consultar 1girox); al guardar, el rollover se valida con
+  `girox.getPlatformConfig({ force: true })` (lista fresca). El punto "el lote solo compite si se va a poder reservar" de #270c no
+  aplica acá: en este repo, con bono tipeado por el cajero, el general compite solo contra ese bono (nunca contra un lote).
+- **Cosmético:** el botón "💾 Guardar" de la card (y el interruptor) solo para `role === 'admin'` (el server ya lo exigía).
+  `_peekAutoPromoAmount` sale sin tocar la base si el general no está activo.
+
+**Validación:** `node --check` (server.js, admin.js, admin-sw.js, test), `check-tdz` OK, chequeo de funciones duplicadas VACÍO,
+`test-general-bonus.js` 68 OK (12 casos nuevos #359b; los dos que exigían revertir la 1ª carga se ajustaron) y los otros 7
+`scripts/test-*.js` OK. NO probado contra 1girox real ni en un navegador.
+
 ## Sesión 2026-11-25
 
 ### 358. 💸 ¿De qué CUENTA salen los retiros? — en uso / fija / la de más saldo, saldos a la vista y "🏦 Elegir cuenta" en cada retiro — admin-sw v89 (v90 con el #358c)
