@@ -9,17 +9,23 @@ El.prototype.appendChild = function (c) { this.children.push(c); return c; }; El
 Object.defineProperty(El.prototype, 'innerHTML', { get() { return this._html; }, set(v) { this._html = String(v); if (/undefined|NaN|\[object Object\]/.test(this._html)) throw new Error('HTML con undefined/NaN en #' + this.id + ': ' + this._html.match(/.{0,60}(undefined|NaN|\[object Object\]).{0,40}/)[0]); } });
 const ids = {}; const mk = (id) => (ids[id] = ids[id] || new El('div', id));
 const cardsBox = new El('div', 'srtHomeCards'); cardsBox.hidden = true; const menuBtn = mk('menuSorteosBtn'); menuBtn.style.display = 'none';
-const document = { getElementById: (id) => mk(id), querySelectorAll: (sel) => (sel.includes('data-srt-cards') ? [cardsBox] : []), createElement: (t) => new El(t), addEventListener() {}, removeEventListener() {}, documentElement: new El('html'), body: new El('body'), hidden: false };
-const fetchCalls = [], opened = [], modals = [];
+// #360b: lo que NO existe hasta que el casino lo crea (el asistente, el hub PREMIOS, la ayuda de instalar)
+const absent = new Set(['casinoBotArea', 'rwHubOverlay', 'appTestHelpOverlay']);
+const document = { getElementById: (id) => (absent.has(id) ? null : mk(id)), querySelectorAll: (sel) => (sel.includes('data-srt-cards') ? [cardsBox] : []), createElement: (t) => new El(t), addEventListener() {}, removeEventListener() {}, documentElement: new El('html'), body: new El('body'), hidden: false };
+const fetchCalls = [], opened = [], modals = [], toasts = [], intervals = []; let joinFails = false;
 const sample = { enabled: true, now: new Date().toISOString(), requirements: { app: true, notif: true, telegram: true, phone: true, deposit: true }, communityUrl: 'https://wa.me/x', sorteos: [
   { key: 'mensual', title: 'Sorteo mensual', emoji: '🏆', status: 'live', periodKey: '2026-11', start: '2026-11-01T03:00:00Z', end: '2026-12-01T02:59:59Z', publishAt: '2026-12-01T15:00:00Z', startsInMs: 0, endsInMs: 86400000 * 5, prizes: [{ pos: 1, img: '📱', name: 'iPhone 18 Pro Max', value: '', mode: 'tickets' }, { pos: 2, img: '🛍️', name: 'Orden de compra', value: '$1.000.000' }, { pos: 3, img: '🎰', name: '$500.000 para jugar', value: '' }], extra: { enabled: true, per: 100, winners: 10, amount: 10000, minDeposits: 2 }, rules: { pts: 100, ptsPer: 100000, dayCapArs: 300000, dayDepositMin: 2000, dayDepositPts: 10, weekActiveDays: 3, weekPts: 50, missionWeekPct: 0, tickets: { per: 50, dayCap: 6, activeDay: 1 }, milestones: { tenDeposits: 3 }, text: { pts: 'x', tickets: 'y' } }, tickets: { total: 420, mine: 9, list: [{ n: 12, reason: 'dia' }, { n: 88, reason: 'juego' }, { n: 301, reason: 'hito' }], chance: 9 / 420 }, draws: { main: null, mid: [] }, near: [{ rank: 5, name: 'pe••••01', points: 400, me: false, joined: true }, { rank: 6, name: 'ma••••77', points: 380, me: false, joined: true }, { rank: 7, name: 'lalodj', points: 350, me: true, joined: false }], counts: { anotados: 12, participantes: 40, extraWinners: 0 }, me: { joined: false, joinedAt: null, checks: { app: true, notif: false, telegram: false, phone: false, deposit: true }, missing: ['notif', 'telegram', 'phone'], canJoin: false, points: 350, rank: 7, wagered: 350000, eligible: false, gapTo3: 1200, weekPts: 50, breakdown: { basePts: 270, dayPts: 30, missionPts: 0 } }, top: [{ rank: 1, name: 'ju••••22', points: 9000, me: false, joined: true }, { rank: 7, name: 'lalodj', points: 350, me: true, joined: false }], winners: null, draw: null, terms: [{ t: 'Cómo funciona', d: 'texto' }] },
   { key: 'gran', title: 'Gran Sorteo', emoji: '🚗', status: 'soon', periodKey: '2026-11-01_2027-01-31', start: '2026-11-01T03:00:00Z', end: '2027-02-01T02:59:59Z', publishAt: '2027-02-01T15:00:00Z', startsInMs: 86400000 * 7 + 3600000 * 22, endsInMs: 0, prizes: [{ pos: 1, img: '/images/sorteos/peugeot-208.jpg', name: 'Peugeot 208 0 km', value: 'Valorado en $30.000.000' }, { pos: 2, img: '🏝️', name: 'Viaje al Caribe para 2', value: 'Todo incluido · 5 días' }, { pos: 3, img: '💵', name: 'USD 2.000', value: 'En efectivo' }], extra: { enabled: true, title: 'SORTEO EXTRA $1.000.000', per: 0, winners: 10, amount: 100000, minDeposits: 10 }, rules: { pts: 100, ptsPer: 100000, dayCapArs: 300000, dayDepositMin: 2000, dayDepositPts: 10, weekActiveDays: 3, weekPts: 50, missionWeekPct: 10, tickets: { per: 50, dayCap: 6, activeDay: 1 }, milestones: { firstDeposit: 1, fourWeeks: 5, tenDeposits: 5 }, text: { pts: 'x', tickets: 'y' } }, tickets: { total: 0, mine: 0, list: [], chance: 0 }, draws: { main: null, mid: [{ date: '2026-12-15', amount: 200000, status: 'soon', draw: null }, { date: '2026-12-31', amount: 200000, status: 'soon', draw: { kind: 'mid', total: 1500, seedHash: 'abcdef0123456789abcdef', revealedAt: '2026-12-31T23:00:00Z', seed: 'semilla', winner: { n: 77, name: 'ro••••11', me: false }, skipped: 1, amount: 200000 } }] }, near: [], counts: { anotados: 3, participantes: 0, extraWinners: 0 }, me: { joined: true, joinedAt: '2026-10-24T10:00:00Z', checks: { app: true, notif: true, telegram: true, deposit: true }, missing: [], canJoin: false, points: 0, rank: null, wagered: 0, eligible: false, breakdown: null }, top: [], winners: null, draw: null, terms: [{ t: 'Fechas', d: 'texto' }] }
 ] };
 let serverOff = true;
-const ctx = { window: {}, document, console, setInterval: () => 1, clearInterval() {}, setTimeout: (f) => { f(); }, Date, Math, Number, String, JSON, Object, Array, RegExp, encodeURIComponent,
+const ctx = { window: {}, document, console, setInterval: (f) => { intervals.push(f); return intervals.length; }, clearInterval: (i) => { if (i) intervals[i - 1] = null; }, setTimeout: (f) => { f(); }, clearTimeout() {}, Date, Math, Number, String, JSON, Object, Array, RegExp, encodeURIComponent,
   location: { search: '', pathname: '/' }, history: { replaceState() {} }, open: (u) => opened.push(u),
-  fetch: async (url, opts) => { fetchCalls.push(url + ' ' + ((opts && opts.method) || 'GET')); return { ok: true, status: 200, json: async () => (url.endsWith('/join') ? { success: true } : (serverOff ? { enabled: false, off: true, sorteos: [] } : sample)) }; } };
-ctx.window = ctx; ctx.VIP = { state: { currentToken: 'tok' }, config: { API_URL: 'http://x' }, ui: { showToast() {}, showModal: (id) => modals.push(id), casinoBotGo: (w) => modals.push('casinoBot:' + w) } };
+  fetch: async (url, opts) => { fetchCalls.push(url + ' ' + ((opts && opts.method) || 'GET')); return { ok: !(joinFails && url.endsWith('/join')), status: joinFails && url.endsWith('/join') ? 400 : 200, json: async () => (url.endsWith('/join') ? (joinFails ? { error: 'Te falta verificar el celular.' } : { success: true }) : (serverOff ? { enabled: false, off: true, sorteos: [] } : sample)) }; } };
+ctx.window = ctx; ctx.VIP = { state: { currentToken: 'tok' }, config: { API_URL: 'http://x' }, ui: { showToast: (m) => toasts.push(m), showModal: (id) => modals.push(id), _casinoOpen: false,
+  // como en ui.js: enterCasino es async y el asistente (#casinoBotArea) aparece después; casinoBotGo NO hace nada si todavía no existe
+  enterCasino: async () => { modals.push('enterCasino'); ctx.VIP.ui._casinoOpen = true; },
+  openCasinoChat: () => { if (!absent.has('casinoBotArea')) modals.push('openCasinoChat'); },
+  casinoBotGo: (w) => { if (absent.has('casinoBotArea')) return; modals.push('casinoBot:' + w); } } };
 vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'sorteos.js'), 'utf8'), ctx);
 const tick = () => new Promise((r) => setImmediate(r));
 (async () => {
@@ -44,10 +50,44 @@ const tick = () => new Promise((r) => setImmediate(r));
   S.terms('gran'); if (mk('srtTerms').hidden !== false) throw new Error('capa de Bases no abrió'); must(mk('srtTermsBody').innerHTML, 'Fechas'); S.termsClose(); if (mk('srtTerms').hidden !== true) throw new Error('Bases no cerró');
   S.open('mensual'); S.step('community'); if (opened[0] !== 'https://wa.me/x') throw new Error('Comunidad: ' + opened[0]);
   S.step('phone'); if (modals[modals.length - 1] !== 'verifyPhoneModal' || mk('srtModal').hidden !== true) throw new Error('paso celular');
-  S.open('mensual'); S.step('deposit'); if (modals[modals.length - 1] !== 'casinoBot:deposit') throw new Error('paso carga'); // esta app carga desde el asistente del casino
+  // #360b paso "hacé una carga": con el casino CERRADO y el asistente sin crear ⇒ cierra la ventana, entra al casino y NO se queda en nada:
+  // reintenta hasta que el asistente existe, lo abre y recién ahí va a Depositar (una sola entrada al casino).
+  S.open('mensual'); modals.length = 0; S.step('deposit');
+  if (mk('srtModal').hidden !== true) throw new Error('paso carga: la ventana no se cerró');
+  if (modals.join(',') !== 'enterCasino') throw new Error('paso carga (casino cerrado): ' + modals.join(','));
+  const pend = intervals.filter(Boolean); if (pend.length < 1) throw new Error('paso carga: no quedó reintentando');
+  const runPend = () => intervals.slice().forEach((f) => { if (f) f(); });
+  runPend(); if (modals.join(',') !== 'enterCasino') throw new Error('paso carga: hizo algo sin el asistente: ' + modals.join(','));
+  absent.delete('casinoBotArea'); runPend();
+  if (modals.join(',') !== 'enterCasino,openCasinoChat,casinoBot:deposit') throw new Error('paso carga (asistente listo): ' + modals.join(','));
+  modals.length = 0; runPend(); if (modals.length) throw new Error('paso carga: siguió reintentando después de llegar');
+  // con el casino ya abierto y el asistente creado: directo, sin volver a entrar
+  S.open('mensual'); modals.length = 0; S.step('deposit'); if (modals.join(',') !== 'openCasinoChat,casinoBot:deposit') throw new Error('paso carga (casino abierto): ' + modals.join(','));
+  // #360b el modal del celular se sube por encima del casino
+  if (mk('verifyPhoneModal').style.zIndex !== '2147483000') throw new Error('el modal del celular queda debajo del casino');
   S.close(); console.log('✔ Bases y pasos (Comunidad, celular, carga) OK');
   ids['srtTg_mensual'] = Object.assign(new El('input'), { checked: true }); await S.join('mensual');
   if (!fetchCalls.some((c) => c.includes('/api/sorteos/mensual/join POST'))) throw new Error('join no llamó al server'); console.log('✔ join OK');
+  // #360b: los avisos van DENTRO de la ventana (el toast global queda tapado por el casino), nunca por showToast
+  S.open('mensual'); joinFails = true; toasts.length = 0; await S.join('mensual'); joinFails = false;
+  if (mk('srtMsg').textContent !== 'Te falta verificar el celular.' || !/error/.test(mk('srtMsg').className)) throw new Error('el error de anotarse no se ve en la ventana: ' + mk('srtMsg').textContent);
+  if (toasts.length) throw new Error('usó el toast global (tapado por el casino)');
+  S.close();
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'css', 'sorteos.css'), 'utf8');
+  if (!/\.srt-modal \{[^}]*z-index: 2147483000/.test(css)) throw new Error('la ventana del sorteo queda debajo del casino (z-index)');
+  const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'ui.js'), 'utf8');
+  if (!/id="srtBotCards"/.test(uiSrc) || !/id="srtHubCards"/.test(uiSrc)) throw new Error('faltan las tarjetas de sorteos en el asistente del casino / hub PREMIOS');
+  console.log('✔ #360b: paso carga real, avisos en la ventana, ventana y entradas por encima del casino');
+  // #360b push /?open=sorteos: se captura al CARGAR el archivo y la ventana abre cuando hay datos, aunque la app entre sola al casino
+  { const ids2 = {}; const mk2 = (id) => (ids2[id] = ids2[id] || new El('div', id));
+    const doc2 = Object.assign({}, document, { getElementById: (id) => mk2(id), querySelectorAll: () => [], documentElement: new El('html'), body: new El('body') });
+    let cleaned = 0; const c2 = Object.assign({}, ctx, { document: doc2, location: { search: '?open=sorteos', pathname: '/' }, history: { replaceState() { cleaned++; } } });
+    c2.window = c2; c2.VIP = { state: { currentToken: 'tok' }, config: { API_URL: 'http://x' }, ui: { showToast() {}, _casinoOpen: true } };
+    vm.createContext(c2); vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'public', 'js', 'sorteos.js'), 'utf8'), c2);
+    if (cleaned) throw new Error('limpió la URL al cargar (otros módulos todavía no leyeron sus parámetros)');
+    serverOff = false; c2.VIP.sorteos.init(); await tick(); await tick(); await tick();
+    if (!ids2.srtModal || ids2.srtModal.hidden !== false || !cleaned) throw new Error('la push ?open=sorteos no abrió la ventana');
+    console.log('✔ #360b: push ?open=sorteos abre la ventana'); }
   // --- se apaga con la app abierta: desaparece todo
   serverOff = true; await S.load(); if (menuBtn.style.display !== 'none' || cardsBox.hidden !== true || document.documentElement.classList.contains('srt-on')) throw new Error('al apagar no se escondió');
   console.log('FRONT OK · fetch:', fetchCalls.length);

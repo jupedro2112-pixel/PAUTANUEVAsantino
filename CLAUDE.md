@@ -231,7 +231,9 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   `sorteosRules.prizeRef` (`vip-srt-…`), `rolloverX: cfg.payout.rolloverX` + `ignoreGlobalRollover:true` y pago en pasos (`credited` →
   Transaction `srt-<ref>` → `paid` condicional; un reintento con `credited` NO vuelve a llamar a 1girox). `Config['sorteodraws']` se escribe
   POR CAMPO con escrituras condicionales, nunca el objeto entero; no hay "adelantar" (tiempos en `sorteos.js`: `commitBlock` / `revealBlock`).
-  Sin equipos acá: marca fija `SORTEO_BRAND`, Comunidad `/go/comunidad`, admin general = rol `admin`. Los sorteos NO se enganchan en las
+  Sin equipos acá: marca fija `SORTEO_BRAND`, Comunidad `/go/comunidad`, admin general = rol `admin`. **El cliente vive dentro del casino
+  (#360b):** todo lo que el sorteo muestre va por encima de `#casinoOverlay` (ventana en z-index 2147483000, avisos en `#srtMsg`, nunca
+  `showToast`) y las entradas visibles son las tarjetas del asistente del casino y del hub PREMIOS (`VIP.sorteos.paint()`). Los sorteos NO se enganchan en las
   cargas (no tocan ruleta de bienvenida, 1ª carga ni bono general). Detalle y diferencias con el origen en `docs/ARCHITECTURE.md` §10.4.
   Tests: `node scripts/test-sorteos-{rules,server,front}.js`.
 - **Bonos automáticos APAGADOS por flags** (owner 2026-06-24): `INACTIVIDAD_DISABLED`

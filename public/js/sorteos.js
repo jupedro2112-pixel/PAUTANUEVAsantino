@@ -14,7 +14,21 @@
     const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
     const fday = (d) => { const x = new Date(new Date(d).getTime() - 3 * 3600000); return x.getUTCDate() + ' de ' + MESES[x.getUTCMonth()]; };
     let _data = null, _open = null, _tick = null, _poll = null, _loading = false, _pendingOpen = null;
-    function toast(m, t) { try { if (VIP.ui && VIP.ui.showToast) return VIP.ui.showToast(m, t || 'info'); } catch (_) {} }
+    // #360b: en ESTA app el cliente vive dentro del casino (#casinoOverlay, z-index 99999) y el toast global (z-index 26000) queda
+    // tapado. Los avisos van DENTRO de la ventana del sorteo (#srtMsg); con la ventana cerrada, en un cartel propio por encima del casino.
+    const Z_TOP = '2147483000'; // misma capa que #referralModal / #welcomeCodeModal (por encima del casino y del hub PREMIOS)
+    let _msgT = null;
+    function toast(m, t) {
+        try {
+            const box = _open ? _el('srtMsg') : null; // `_open` = la ventana está a la vista
+            if (box) { box.textContent = String(m || ''); box.className = 'srt-msg ' + (t || 'info'); box.hidden = false; clearTimeout(_msgT); _msgT = setTimeout(() => { try { box.hidden = true; } catch (_) {} }, 7000); return; }
+            const f = document.createElement('div'); f.className = 'srt-float ' + (t || 'info'); f.textContent = String(m || ''); document.body.appendChild(f);
+            setTimeout(() => { try { f.remove(); } catch (_) {} }, 5000);
+        } catch (_) { try { if (VIP.ui && VIP.ui.showToast) VIP.ui.showToast(m, t || 'info'); } catch (e) {} }
+    }
+    // Sube una ventana de la app (hecha para la pantalla vieja) por encima del casino.
+    function _raise(id) { try { const e = _el(id); if (e) e.style.zIndex = Z_TOP; } catch (_) {} }
+    function _closeHub() { try { if (VIP.ui && VIP.ui.closeRewardsHub && _el('rwHubOverlay')) VIP.ui.closeRewardsHub(true); } catch (_) {} }
     function cd(ms) { ms = Math.max(0, Number(ms) || 0); const s = Math.floor(ms / 1000); return { d: Math.floor(s / 86400), h: Math.floor((s % 86400) / 3600), m: Math.floor((s % 3600) / 60), s: s % 60 }; }
     function cdShort(ms) { const c = cd(ms); return c.d > 0 ? c.d + ' d ' + c.h + ' h' : (c.h > 0 ? c.h + ' h ' + c.m + ' min' : c.m + ' min'); }
     function untilOf(s) { return new Date(s.status === 'soon' ? s.start : s.end).getTime(); }
@@ -49,6 +63,8 @@
         try { document.documentElement.classList.toggle('srt-on', on); } catch (_) {} // #271b: el botón del chat sólo con la función prendida
         const btn = _el('menuSorteosBtn'); if (btn) btn.style.display = on ? '' : 'none';
         document.querySelectorAll('[data-srt-cards]').forEach((box) => {
+            // #360b: dentro del asistente del casino la tarjeta va en un globo (`[data-srt-wrap]`) que se esconde entero si no hay sorteos.
+            try { const w = box.closest ? box.closest('[data-srt-wrap]') : null; if (w) w.style.display = on ? '' : 'none'; } catch (_) {}
             if (!on) { box.hidden = true; box.innerHTML = ''; return; }
             box.hidden = false; box.classList.toggle('one', o.length === 1);
             box.innerHTML = o.map((s) => { const p1 = (s.prizes || [])[0] || {}; return '<button type="button" class="srt-ban" onclick="VIP.sorteos.open(\'' + esc(s.key) + '\')">' + pic(p1.img || s.emoji, 'srt-ban-img', p1.name) + '<span class="srt-ban-t"><b>🏆 ' + esc(s.title) + '</b><small>' + esc(cardSub(s)) + '</small><em>Ver más ›</em></span></button>'; }).join('');
@@ -59,6 +75,7 @@
         let m = _el('srtModal'); if (m) return m;
         m = document.createElement('div'); m.id = 'srtModal'; m.className = 'srt-modal'; m.hidden = true; m.setAttribute('role', 'dialog'); m.setAttribute('aria-modal', 'true');
         m.innerHTML = '<div class="srt-win" id="srtWin"><div class="srt-head" id="srtHead"><b id="srtTitle">🏆 Sorteos</b><button type="button" class="srt-x" onclick="VIP.sorteos.close()" aria-label="Cerrar">✕</button></div>' +
+            '<div class="srt-msg" id="srtMsg" hidden role="status" onclick="this.hidden=true"></div>' +
             '<div class="srt-body" id="srtBody"><div class="srt-note">Cargando…</div></div>' +
             '<div class="srt-terms" id="srtTerms" hidden><div class="srt-head"><b>📜 Bases y condiciones</b><button type="button" class="srt-x" onclick="VIP.sorteos.termsClose()" aria-label="Volver">✕</button></div><div class="srt-body" id="srtTermsBody"></div></div></div>';
         m.addEventListener('click', (e) => { if (e.target === m) close(); });
@@ -201,12 +218,34 @@
     // Botones de los pasos de la inscripción (cada uno abre la parte de la app que corresponde).
     function step(k) {
         try {
-            if (k === 'app') { close(); if (VIP.appTest && VIP.appTest.doInstall) VIP.appTest.doInstall(); else if (VIP.roulette && VIP.roulette.showInstallGuide) VIP.roulette.showInstallGuide(); return; }
-            if (k === 'notif') { if (VIP.appTest && VIP.appTest.activateNotifs) VIP.appTest.activateNotifs(); else if (VIP.notifications && VIP.notifications.requestNotificationPermission) VIP.notifications.requestNotificationPermission(); setTimeout(load, 4000); return; }
-            if (k === 'phone') { close(); VIP.ui.showModal('verifyPhoneModal'); return; }
-            if (k === 'deposit') { close(); try { VIP.ui.casinoBotGo('deposit'); } catch (_) { try { VIP.ui.enterCasino(); } catch (e) {} } return; } // en ESTA app se carga desde el asistente del casino (no hay depositModal)
+            // #360b: las ayudas de instalar / notificaciones (`#appTestHelpOverlay`, z-index 27000) y el modal del celular nacieron para la
+            // pantalla vieja: se suben por encima del casino. El hub PREMIOS (si el cliente vino desde ahí) se cierra para que no las tape.
+            const raiseHelp = () => { _raise('appTestHelpOverlay'); setTimeout(() => _raise('appTestHelpOverlay'), 400); };
+            if (k === 'app') { close(); _closeHub(); if (VIP.appTest && VIP.appTest.doInstall) VIP.appTest.doInstall(); else if (VIP.roulette && VIP.roulette.showInstallGuide) VIP.roulette.showInstallGuide(); raiseHelp(); return; }
+            if (k === 'notif') { if (VIP.appTest && VIP.appTest.activateNotifs) VIP.appTest.activateNotifs(); else if (VIP.notifications && VIP.notifications.requestNotificationPermission) VIP.notifications.requestNotificationPermission(); raiseHelp(); setTimeout(load, 4000); return; }
+            if (k === 'phone') { close(); _closeHub(); _raise('verifyPhoneModal'); VIP.ui.showModal('verifyPhoneModal'); return; }
+            if (k === 'deposit') { close(); _closeHub(); goDeposit(); return; }
             if (k === 'community') { const u = (_data && _data.communityUrl) || '/go/comunidad'; window.open(u, '_blank', 'noopener'); return; }
         } catch (_) {}
+    }
+    // #360b: "hacé una carga". En ESTA app se carga desde el asistente del casino (no hay depositModal): si el casino no está abierto se
+    // entra (`enterCasino` es async: el recuadro y el asistente se crean al toque, el SSO llega después), se abre el asistente y se va a
+    // Depositar. `casinoBotGo` no hace NADA si `#casinoBotArea` todavía no existe, así que se reintenta hasta que aparezca (≈8 s).
+    let _depT = null;
+    function goDeposit() {
+        const ui = VIP.ui || {}; let n = 0; clearInterval(_depT);
+        const attempt = () => {
+            try {
+                if (!ui._casinoOpen && !ui._casinoOpening && ui.enterCasino) { const pr = ui.enterCasino(); if (pr && pr.catch) pr.catch(() => {}); }
+                if (!_el('casinoBotArea')) return false;
+                if (ui.openCasinoChat) ui.openCasinoChat();
+                if (ui.casinoBotGo) ui.casinoBotGo('deposit');
+                return true;
+            } catch (_) { return false; }
+        };
+        if (attempt()) return true;
+        _depT = setInterval(() => { if (attempt() || ++n >= 32) { clearInterval(_depT); _depT = null; } }, 250);
+        return false;
     }
     async function join(key) {
         const tok = VIP.state && VIP.state.currentToken; if (!tok) return;
@@ -248,14 +287,18 @@
     function termsClose() { const lay = _el('srtTerms'); if (lay) lay.hidden = true; }
     // Push con /?open=sorteos (al entrar por la notificación o, con la app abierta, por el aviso del service worker).
     function _deepLink() {
-        try { if (/[?&]open=sorteos\b/.test(location.search)) { try { history.replaceState(null, '', location.pathname); } catch (_) {} _pendingOpen = true; } } catch (_) {}
+        try { if (/[?&]open=sorteos\b/.test(location.search)) _pendingOpen = true; } catch (_) {} // la URL se limpia recién en init() (otros módulos leen sus parámetros al cargar)
         try { if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', (e) => { const d = e && e.data; if (d && d.type === 'vip-open' && /[?&]open=sorteos\b/.test(String(d.url || ''))) { _pendingOpen = true; load(); } }); } catch (_) {}
     }
+    // #360b: el enlace de la push se captura AL CARGAR el archivo (antes del login y de que la app entre sola al casino): así no depende
+    // de quién llegue primero. La ventana se abre cuando hay sesión y datos, por encima del casino.
+    _deepLink();
     let _inited = false;
     function init() {
         if (_inited) { load(); return; } _inited = true;
-        _deepLink(); load(); clearInterval(_poll); _poll = setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
+        try { if (/[?&]open=sorteos\b/.test(location.search)) history.replaceState(null, '', location.pathname); } catch (_) {}
+        load(); clearInterval(_poll); _poll = setInterval(() => { if (!document.hidden) load(); }, 5 * 60 * 1000);
         try { document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); }); } catch (_) {}
     }
-    VIP.sorteos = { init, load, open, close, join, step, terms, termsClose, frozen };
+    VIP.sorteos = { init, load, open, close, join, step, terms, termsClose, frozen, paint: paintEntry, has: () => list().length > 0 };
 })();

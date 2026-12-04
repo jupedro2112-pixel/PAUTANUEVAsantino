@@ -2608,6 +2608,11 @@ VIP.ui.casinoBotGo = function(state) {
       '<div style="font-size:11px;opacity:.8;">Tocá: se copia tu link y elegís por dónde mandarlo 👉</div></div></div>');
     if (!VIP.ui._rwRef) { try { VIP.ui._rwLoadReferrals(); } catch (e) {} } // precargar el link
     if (_rb) { _rb.style.border = '1px solid rgba(255,152,0,0.55)'; _rb.style.background = 'linear-gradient(135deg,rgba(255,152,0,0.12),rgba(255,152,0,0.04))'; }
+    // #360b SORTEOS: el cliente vive acá adentro (el menú ☰ y las tarjetas del inicio quedan detrás del casino) → tarjetas de los
+    // sorteos en el asistente. El globo nace oculto y `VIP.sorteos.paint()` lo muestra sólo con la función y los sorteos prendidos.
+    const _sb = VIP.ui._botMsg('<div data-srt-cards id="srtBotCards" hidden></div>');
+    if (_sb) { _sb.setAttribute('data-srt-wrap', '1'); _sb.style.display = 'none'; _sb.style.border = '1px solid rgba(212,175,55,0.55)'; }
+    try { if (VIP.sorteos && VIP.sorteos.paint) VIP.sorteos.paint(); } catch (e) {}
     // #333 (owner: "que aparezca SIEMPRE el cartel, para que llame la atención"): regalos de
     // fichas pendientes para RECLAMAR (#330, los pinta promobonus.js en #giftClaimHome) +
     // cartel fijo con brillo "¿Tenés un código de regalo?" → modal "Reclamar Bono con Código".
@@ -3897,6 +3902,7 @@ VIP.ui.openRewardsHub = function(focus) {
         '<div style="font-size:12px;color:#9aa4b0;margin-top:2px;">Ruletas, bonos y cashback — todo acá</div>' +
       '</div>' +
       '<div style="display:flex;flex-direction:column;gap:14px;"><div id="rwGiftsBox"></div>' +
+        '<div data-srt-cards id="srtHubCards" hidden></div>' + // #360b sorteos (los pinta js/sorteos.js; oculto con la función apagada)
         // #332: entrada al canje por CÓDIGO desde PREMIOS. El modal "Reclamar Bono con Código"
         // (lotes por código + código de bienvenida + lista de regalos para RECLAMAR) sólo se
         // abría desde el menú ☰ del dashboard viejo, tapado por el casino → acá no había forma.
@@ -3916,6 +3922,7 @@ VIP.ui.openRewardsHub = function(focus) {
   document.body.appendChild(ov);
   // #330 regalos de fichas para RECLAMAR (lotes de notificación) arriba de todo en PREMIOS.
   try { if (VIP.promoBonus) { VIP.promoBonus.renderPending('rwGiftsBox'); VIP.promoBonus.loadGifts(); } } catch (e) {}
+  try { if (VIP.sorteos && VIP.sorteos.paint) VIP.sorteos.paint(); } catch (e) {} // #360b
   // #308: abierto desde el banner "Invitá y ganá" → scroll a la tarjeta de referidos.
   if (focus === 'ref') { try { const c = document.getElementById('rwRefCard'); if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} }
   // Arrancar el polling solo si no está corriendo (el re-render del propio

@@ -4839,6 +4839,7 @@ app.post('/api/hgcash/webhook', async (req, res) => {
       status: p.status || null, type: p.type || null, accountId: p.accountId || null,
       accountKey: matchedKey || null, // #347 cuenta hgcash (perfil del panel) por la que entró
       fromName: p.fromName || null, fromCBU: p.fromCBU || null, fromCUIT: p.fromCUIT || null,
+      fromKey: p.direction === 'Outbound' ? null : _bankFromKey(p.fromName), // #360b identidad bancaria normalizada (como Finpro; hoy sólo la lee la multicuenta por banco de Sorteos)
       toName: p.toName || null, toCBU: p.toCBU || null, toCUIT: p.toCUIT || null,
       date: p.date ? new Date(p.date) : null, timezone: p.timezone || null,
       topic: p.topic || null, eventType: p.eventType || null, raw: p
@@ -13436,7 +13437,7 @@ async function initializeData() {
     // #271 SORTEOS (sólo se usan con la función Sorteos prendida en COMANDOS → Funciones)
     { name: '/sys_sorteo_explain', description: 'Sorteos → "🏆 Explicación del sorteo" que manda Soporte desde el chat (botón del panel). Variables (de la config de Sorteos): {mensual}, {gran} (una línea por sorteo con fechas y premios), {puntos}, {tickets}, {pts}, {ptsper}, {requisitos}, {extra} (SORTEO EXTRA), {pago}.', type: 'message', response: SORTEO_EXPLAIN_DEFAULT },
     { name: '/sys_sorteo_winner', description: 'Sorteos → push al GANADOR de un sorteo (1° premio, quincenal o SORTEO EXTRA). Variables: {premio}, {ticket}. Vacío = no se manda la push.', type: 'message', response: SORTEO_WINNER_DEFAULT },
-    { name: '/sys_sorteo_paid', description: 'Sorteos → mensaje + push al cliente cuando se le ACREDITA un premio en plata (SORTEO EXTRA o quincenal). Variables: {monto}, {sorteo}, {rollover} (nota del rollover REAL del premio; vacía si no tiene — si la sacás del texto, se agrega al final igual).', type: 'message', response: SORTEO_PAID_DEFAULT },
+    { name: '/sys_sorteo_paid', description: 'Sorteos → mensaje + push al cliente cuando se le ACREDITA un premio en plata (SORTEO EXTRA o quincenal). Variables: {monto}, {sorteo}, {rollover} (nota del rollover REAL del premio; vacía si no tiene — si la sacás del texto, se agrega al final igual). En ESTE comando {rollover_txt} también es el rollover del PREMIO (no el global).', type: 'message', response: SORTEO_PAID_DEFAULT },
     { name: '/sys_sorteo_nudge', description: 'Sorteos → push del aviso semanal (lunes 12 h y 19 h) a quien carga y no se anotó al sorteo mensual. Variables: {premio}, {sorteo}. Vacío = no se manda.', type: 'message', response: SORTEO_NUDGE_DEFAULT }
   ];
   for (const cmd of systemCmds) {
@@ -29124,8 +29125,8 @@ async function _ourHolderNames() {
     const cbu = (await getConfig('cbu', null)) || {};
     if (cbu.titular) names.push(cbu.titular);
     for (const a of (_hgAccounts || [])) { if (a.titular) names.push(a.titular); if (a.accountName) names.push(a.accountName); }
-    for (const a of (_fpAccounts || [])) { if (a.titular) names.push(a.titular); const h = _fpHolderOf(a); if (h) names.push(h); }
-  } catch (e) { logger.warn(`[sorteos] no se pudieron leer nuestros titulares: ${e.message}`); }
+    for (const a of _fpList()) { if (a.titular) names.push(a.titular); const h = _fpHolderOf(a); if (h) names.push(h); } // #360b: `_fpList()` incluye la cuenta Finpro que sólo está en SSM
+  } catch (e) { logger.warn(`[sorteos] no se pudieron leer nuestros titulares: ${e.message}`); return Array.from(new Set(names.map((n) => String(n || '').trim()).filter((n) => n.length >= 3))); } // lectura incompleta: no se cachea
   const uniq = Array.from(new Set(names.map((n) => String(n || '').trim()).filter((n) => n.length >= 3)));
   _ourHoldersCache = { at: Date.now(), names: uniq };
   return uniq;
@@ -29135,6 +29136,29 @@ function _isOurHolder(name, ours) {
   const k = _holderKey(name);
   return ours.some((o) => _nameMatch(name, o) || (k && k === _holderKey(o)));
 }
+// #360b: el webhook de hgcash NO guardaba `BankMovement.fromKey` (sólo Finpro) ⇒ la multicuenta por banco de Sorteos no veía las cargas
+// de hgcash. Desde ahora lo guarda; esto completa UNA vez los entrantes viejos (campo derivado de `fromName`; nadie más lo lee en este
+// repo: el anti-multicuenta de los bonos #259 cruza por `fromCBU` / `fromName`). Por tandas de 500, en segundo plano, una sola instancia.
+async function _backfillBankFromKey() {
+  try {
+    if (await getConfig('migration_bank_fromkey_done', null)) return;
+    if (!(await _cronClaim('bankfromkey', 30 * 60000))) return;
+    let n = 0, last = null;
+    for (;;) {
+      const q = { direction: 'Inbound', fromName: { $nin: [null, ''] }, fromKey: { $in: [null, ''] } };
+      if (last) q._id = { $gt: last };
+      const rows = await BankMovement.find(q).sort({ _id: 1 }).limit(500).select('_id fromName').lean();
+      if (!rows.length) break;
+      last = rows[rows.length - 1]._id;
+      const ops = [];
+      for (const r of rows) { const k = _bankFromKey(r.fromName); if (k) ops.push({ updateOne: { filter: { _id: r._id, fromKey: { $in: [null, ''] } }, update: { $set: { fromKey: k } } } }); }
+      if (ops.length) { await BankMovement.bulkWrite(ops, { ordered: false }); n += ops.length; }
+    }
+    await setConfig('migration_bank_fromkey_done', { at: new Date().toISOString(), filled: n });
+    logger.info(`[startup-migration] BankMovement.fromKey completado en ${n} entrantes viejos`);
+  } catch (e) { logger.warn(`[startup-migration] BankMovement.fromKey: ${e.message} (se reintenta en el próximo arranque)`); }
+}
+setTimeout(() => { _backfillBankFromKey().catch(() => {}); }, 2 * 60 * 1000);
 
 // ============================================================
 // ===== #271 SORTEOS (réplica de PICA ROJA #915 → #981, #969, #1036, #1037, #1039, #1138-i; #271b: correcciones de la auditoría) =====
@@ -29824,7 +29848,7 @@ app.post('/api/admin/sorteos/:key/pay', authMiddleware, adminMiddleware, _sorteo
     if (!(amount > 0)) return res.status(400).json({ error: 'El premio no tiene monto en plata.' });
     const cfg = await _sorteosCfg(); const s = cfg[key] || {};
     const label = kind === 'mid' ? 'sorteo quincenal del ' + date + ' (' + (s.title || key) + ')' : (d.title || 'SORTEO EXTRA') + ' (' + (s.title || key) + ' ' + periodKey + ')';
-    const user = await User.findOne({ id: userId }).select('id username isBlocked').lean();
+    const user = await User.findOne({ id: userId }).select('id username isBlocked fcmToken fcmTokens notifPrefs').lean(); // #360b: sin los tokens `sendPushIfOffline` no manda la push del premio acreditado
     const txArgs = (credit, txId) => ({ user, amount, label, ref, key, periodKey, kind, date, credit, txId, admin: req.user });
     if (d.paid && d.paid[userId]) { // ya marcado: si falta su Transaction (corte viejo), se crea ahora
       const pd = d.paid[userId]; let txMissing = false;
@@ -29872,7 +29896,8 @@ app.post('/api/admin/sorteos/:key/pay', authMiddleware, adminMiddleware, _sorteo
     logger.info(`[sorteos] PREMIO ACREDITADO ${ref} ${user.username} $${amount} (rollover x${paid.rolloverApplied})${credit.duplicate ? ' (duplicate: ya estaba)' : ''} por ${req.user.username}`);
     try { // ESTA llamada escribió `paid` ⇒ avisa (aunque 1girox haya respondido duplicate en un reintento)
       const note = _rolloverNoteText(paid.rolloverApplied);
-      let msg = await renderSystemCommand('/sys_sorteo_paid', SORTEO_PAID_DEFAULT, { monto: sorteosRules.money(amount), sorteo: label, rollover: note });
+      // #360b: en esta app `renderSystemCommand` reemplaza {rollover_txt} por el rollover GLOBAL; acá va el PROPIO del premio.
+      let msg = await renderSystemCommand('/sys_sorteo_paid', SORTEO_PAID_DEFAULT, { monto: sorteosRules.money(amount), sorteo: label, rollover: note, rollover_txt: note ? note.trim() : '✅ Este premio no tiene rollover: podés retirarlo cuando quieras.' });
       if (msg && note && !msg.includes(note.trim().slice(0, 30))) msg += note; // texto de COMANDOS sin {rollover}: la nota va igual
       if (msg) await _sendUserSystemMessage(user, msg, { push: { title: '🎉 Premio del sorteo acreditado', body: msg, data: { url: '/', kind: 'personal' } } });
     } catch (_) {}

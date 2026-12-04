@@ -13,7 +13,9 @@ html.srt-lock, html.srt-lock body { overflow: hidden; }
 .srt-ban-t small { font-size: 10px; color: #e9dcff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .srt-ban-t em { font-size: 10px; font-style: normal; font-weight: 800; color: var(--srt-ok); }
 /* Ventana */
-.srt-modal { position: fixed; inset: 0; z-index: 26500; background: rgba(0, 0, 0, .82); display: flex; align-items: flex-end; justify-content: center; }
+/* #360b: por encima del casino (#casinoOverlay 99999) y del hub PREMIOS (2147482900): misma capa que #referralModal. Las Bases y "ver lista"
+   son capas internas de esta ventana (.srt-terms), así que suben con ella. */
+.srt-modal { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0, 0, 0, .82); display: flex; align-items: flex-end; justify-content: center; }
 .srt-modal[hidden] { display: none !important; }
 .srt-win { position: relative; width: 100%; max-width: 560px; max-height: 92vh; max-height: 92dvh; display: flex; flex-direction: column; background: #140026; color: var(--srt-ink); border: 1px solid var(--srt-gold2); border-bottom: none; border-radius: 16px 16px 0 0; overflow: hidden; padding-bottom: env(safe-area-inset-bottom, 0); }
 .srt-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 14px; background: linear-gradient(135deg, var(--srt-g), var(--srt-g2)); border-bottom: 1px solid var(--srt-line); }
@@ -118,3 +120,12 @@ html.srt-on .srt-chat-btn { display: inline-block !important; }
 .srt-frozen { display: flex; flex-wrap: wrap; gap: 4px; font: 12px ui-monospace, monospace; }
 .srt-frozen span { padding: 2px 5px; border: 1px solid rgba(255,255,255,.15); border-radius: 5px; }
 .srt-frozen span.me { border-color: #facc15; }
+/* #360b: avisos dentro de la ventana (el toast global queda tapado por el casino) y cartel suelto por encima del casino */
+.srt-msg { flex: 0 0 auto; padding: 9px 14px; font-size: 13px; font-weight: 700; line-height: 1.35; cursor: pointer; background: #1e3a5f; color: #fff; border-bottom: 1px solid rgba(255, 255, 255, .15); }
+.srt-msg[hidden] { display: none !important; }
+.srt-msg.error, .srt-float.error { background: #7f1d1d; }
+.srt-msg.success, .srt-float.success { background: #14532d; }
+.srt-float { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); z-index: 2147483100; max-width: min(92vw, 420px); padding: 10px 14px; border-radius: 10px; background: #1e3a5f; color: #fff; font-size: 13px; font-weight: 700; box-shadow: 0 8px 24px rgba(0, 0, 0, .5); }
+/* #360b: tarjetas dentro del asistente del casino y del hub PREMIOS */
+#srtBotCards, #srtHubCards { margin: 0; }
+#srtBotCards { grid-template-columns: 1fr; }

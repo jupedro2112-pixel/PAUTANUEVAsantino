@@ -8,6 +8,36 @@
 
 ## Sesión 2026-12-04
 
+### 360b. 🏆 Sorteos: correcciones de la auditoría de la réplica (por encima del casino, "hacé una carga", multicuenta por banco en hgcash) — SW v208
+Un auditor independiente revisó el #360. El server y el camino de la plata estaban bien; encontró esto (todo verificado contra el código antes de tocar):
+
+- **A1 (alto) — la parte de la app quedaba detrás del casino.** Acá el cliente vive en `#casinoOverlay` (z-index 99999). La ventana
+  del sorteo estaba en 26500, y el botón ☰ y las tarjetas del inicio están en la pantalla vieja: la push `/?open=sorteos`, la del
+  ganador y el botón del chat no abrían nada visible. **Arreglo:** `.srt-modal` a z-index 2147483000 (la capa de `#referralModal`);
+  tarjetas de sorteos en el asistente del casino (`#srtBotCards`) y en el hub 🎁 PREMIOS (`#srtHubCards`), sólo con la función y los
+  sorteos prendidos; avisos dentro de la ventana (`#srtMsg`) o en un cartel propio por encima del casino, nunca el toast global; el
+  enlace de la push se captura al cargar el archivo; el modal del celular y la ayuda de instalar / notificaciones se suben a esa capa.
+- **A2 (alto) — "hacé una carga" no hacía nada:** `casinoBotGo('deposit')` vuelve en silencio si `#casinoBotArea` no existe (no tira,
+  así que el `catch` nunca corría). Ahora `goDeposit()` cierra la ventana, entra al casino si hace falta, espera al asistente
+  (reintento cada 250 ms, ~8 s), lo abre y va a Depositar. El test del front simula el asistente ausente, no sólo el camino feliz.
+- **M1 (medio) — la "multicuenta por banco" nunca excluía a nadie de hgcash:** el webhook de hgcash de este repo no guardaba
+  `BankMovement.fromKey` (sólo Finpro). Ahora lo guarda. **Revisado:** nada más en este repo lee `fromKey` (el anti-multicuenta de los
+  bonos #259 cruza por `fromCBU` / `fromName` + comprobantes), así que no cambia ningún comportamiento existente. Los entrantes viejos
+  se completan UNA vez con `_backfillBankFromKey` (segundo plano, tandas de 500, `Config['migration_bank_fromkey_done']`): se eligió
+  eso en vez de un respaldo por `fromName` en cada consulta, que no se podía hacer barato ni exacto. `_ourHolderNames` usa `_fpList()`
+  (incluye la cuenta Finpro que sólo está en SSM) y no cachea una lectura fallida.
+- **M2 —** índice en `BankMovement.fromKey`.
+- **B1 —** en `/sys_sorteo_paid`, `{rollover_txt}` mostraba el rollover GLOBAL: ahora recibe la nota del rollover del premio.
+- **B3 (heredado del origen) —** la push de "premio acreditado" no salía nunca: el cliente se leía con `select('id username isBlocked')`
+  y `sendPushIfOffline` necesita `fcmToken` / `fcmTokens` (+ `notifPrefs`). Corregido el select. **Pendiente en los otros repos con
+  sorteos** (BUFFALOGIROX y réplicas): mismo select en `POST /api/admin/sorteos/:key/pay`.
+
+**Validado:** `node --check`, `check-tdz`, sin `function` duplicadas, los 11 tests (el del front suma: asistente ausente, avisos en la
+ventana, z-index, entradas en el casino, push `?open=sorteos`; el del server suma chequeos de B1/B3/M1/M2).
+**Sin probar:** nada de esto se vio en un navegador (capas reales sobre el casino en iPhone / Android, el globo de sorteos dentro del
+asistente, el tiempo real que tarda en aparecer `#casinoBotArea`); el completado de `fromKey` no corrió contra la base real. Commit
+local, sin push.
+
 ### 360. 🏆 SORTEOS (mensual + Gran Sorteo) — réplica de BUFFALOGIROX #271 → #271d, APAGADOS de fábrica — SW v207 / admin-sw v93
 **Réplica del estado FINAL de BUFFALOGIROX `ce9d8ae`** (#271 + tres auditorías #271b/#271c/#271d + una corrida de punta a punta allá).
 No se rediseñó nada: se portó tal cual y se adaptó sólo lo que esta app obliga. El código conserva las marcas `#271…` de BUFFALOGIROX

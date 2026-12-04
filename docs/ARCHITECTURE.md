@@ -5,7 +5,7 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-12-04** — **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
+> Última actualización: **2026-12-04** — **sorteos por encima del casino + multicuenta por banco en hgcash (#360b, §10.4)** · **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
 > interruptor `featureFlags.sorteos` APAGADO de fábrica) (#360, réplica #271–#271d de BUFFALOGIROX; §10.4)** · antes: **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
 > otros bonos automáticos (#359, réplica #267/#268/#270 de BUFFALOGIROX; sección "Bono general de carga")** · antes: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
 > "🏦 Elegir cuenta" (#358, réplica #223 de AUTOREEMBOLSOSjygactivo; §11.4b)** · antes: **regalo a un jugador con bono activo → se UNIFICA con el bono anterior, tarjetas del cierre
@@ -1530,9 +1530,31 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
     `_isOurHolder`.
   - **Texto del rollover:** `sorteosRules.prizeRolloverText` y `_rolloverNoteText` NO dicen "las apuestas en deportes no suman" (eso es
     de BUFFALOGIROX): usan el criterio de esta app ("cualquier juego: slots, casino en vivo o deportes").
-  - **PWA:** el paso "hacé una carga" abre el asistente del casino (`VIP.ui.casinoBotGo('deposit')`; acá no hay `depositModal`); el
-    botón ☰ va antes de "Mis Referidos" (acá no hay ítem de Ruleta diaria en el menú) y las tarjetas `#srtHomeCards` después de
-    `#giftClaimCard`. Scripts con `?v=360`.
+  - **PWA — el cliente vive DENTRO del casino (#360b, auditoría de la réplica):** `#casinoOverlay` (z-index 99999) tapa la pantalla
+    vieja, así que el botón ☰ `#menuSorteosBtn` y las tarjetas `#srtHomeCards` (después de `#giftClaimCard`) sólo los ve quien está en
+    la pantalla vieja (staff / cambio de clave). Para el cliente:
+    - `.srt-modal` va en z-index **2147483000** (la capa de `#referralModal` / `#welcomeCodeModal`, por encima del casino y del hub
+      PREMIOS 2147482900); Bases y "ver lista" son capas internas (`.srt-terms`) y suben con ella.
+    - Entradas visibles: tarjetas `[data-srt-cards]` en el asistente del casino (`#srtBotCards`, en el home de `casinoBotGo('home')`,
+      dentro de un globo `[data-srt-wrap]` que nace oculto) y en el hub 🎁 PREMIOS (`#srtHubCards`, en `openRewardsHub`). Las pinta
+      `VIP.sorteos.paint()` (= `paintEntry`): con la función o los sorteos apagados quedan ocultas.
+    - Avisos (errores al anotarse, "ya estás anotado") DENTRO de la ventana (`#srtMsg`); con la ventana cerrada, cartel propio
+      `.srt-float` (z-index 2147483100). Nunca `VIP.ui.showToast` (z-index 26000, tapado por el casino).
+    - Pasos: "hacé una carga" = `goDeposit()` — cierra la ventana (y el hub), entra al casino si no está abierto (`enterCasino` es
+      async), y reintenta cada 250 ms (hasta ~8 s) hasta que existe `#casinoBotArea`; recién ahí `openCasinoChat()` +
+      `casinoBotGo('deposit')` (que no hace NADA si el asistente todavía no existe). "Celular" sube `#verifyPhoneModal` y "app" /
+      "notificaciones" suben `#appTestHelpOverlay` a la misma capa.
+    - Push `/?open=sorteos`: se captura al CARGAR `sorteos.js` (antes del login y de la entrada automática al casino); la URL se limpia
+      recién en `init()`; la ventana abre cuando hay sesión y datos, encima del casino.
+    Scripts con `?v=360b`.
+  - **Multicuenta por banco (#360b):** el webhook de hgcash de este repo NO guardaba `BankMovement.fromKey` (sólo Finpro). Ahora lo
+    guarda (`_bankFromKey(p.fromName)`, sólo entrantes), el campo tiene índice, y `_backfillBankFromKey` (2 min después del arranque,
+    una vez: `Config['migration_bank_fromkey_done']`, lock `_cronClaim('bankfromkey')`) completa los entrantes viejos. Nada más en este
+    repo lee `fromKey`: el anti-multicuenta de los bonos (#259) sigue cruzando por `fromCBU` / `fromName` exacto + comprobantes.
+    `_ourHolderNames` usa `_fpList()` (incluye la cuenta Finpro que sólo está en SSM) y no cachea una lectura que falló.
+  - **`/sys_sorteo_paid` (#360b):** se pasa `rollover_txt` con la nota del rollover PROPIO del premio (acá `renderSystemCommand`
+    reemplaza `{rollover_txt}` por el rollover GLOBAL si no viene en las variables). El pago lee al cliente con `fcmToken fcmTokens
+    notifPrefs` (sin eso `sendPushIfOffline` no mandaba la push del premio acreditado — heredado del origen).
   - **Panel:** el cliente del chat abierto lo guarda `applySorteoExplainToChatHeader` en `_srtChatUser` (acá no existe
     `window._chatUserInfo`).
   - **Resultados ambiguos:** `giroxService` de esta app no devuelve `ambiguous` ni hay `_alertMoneyAmbiguous`: una acreditación sin

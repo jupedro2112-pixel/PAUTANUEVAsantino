@@ -44,7 +44,7 @@ const bankMovementSchema = new mongoose.Schema({
   fromCBU: { type: String, default: null, index: true },
   fromCUIT: { type: String, default: null },
   // #349 Titular de ORIGEN normalizado (_normName del fromName). Lo deja la ingesta de Finpro.
-  fromKey: { type: String, default: null },
+  fromKey: { type: String, default: null, index: true }, // #360b índice: multicuenta por banco de Sorteos
   toName: { type: String, default: null },
   toCBU: { type: String, default: null },
   toCUIT: { type: String, default: null },

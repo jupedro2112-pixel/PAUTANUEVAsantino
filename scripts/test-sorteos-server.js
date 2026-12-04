@@ -19,6 +19,11 @@ const R = require('../src/services/sorteos');
 const src = fs.readFileSync(require('path').join(__dirname, '..', 'server.js'), 'utf8');
 const a = src.indexOf('// ===== #271 SORTEOS'); const b = src.indexOf('// ===== fin #271 SORTEOS =====');
 if (a < 0 || b < 0) throw new Error('bloque no encontrado'); const block = src.slice(a, b);
+// #360b (auditoría de la réplica): cosas que el vm no ve porque usa funciones simuladas.
+assert.ok(/select\('id username isBlocked fcmToken fcmTokens notifPrefs'\)/.test(block), '#360b-B3: el pago lee los tokens del cliente (sin ellos la push del premio no sale)');
+assert.ok(/renderSystemCommand\('\/sys_sorteo_paid'[^\n]*rollover_txt:/.test(block), '#360b-B1: {rollover_txt} del aviso de pago = rollover del premio, no el global');
+assert.ok(/fromKey: p\.direction === 'Outbound' \? null : _bankFromKey\(p\.fromName\)/.test(src), '#360b-M1: el webhook de hgcash guarda BankMovement.fromKey');
+assert.ok(/fromKey: \{[^}]*index: true/.test(fs.readFileSync(require('path').join(__dirname, '..', 'src', 'models', 'BankMovement.js'), 'utf8')), '#360b-M2: índice de BankMovement.fromKey');
 // --- mocks
 function q(data) { const o = { select: () => o, sort: () => o, limit: () => o, skip: () => o, lean: () => o, catch: () => o, then: (res, rej) => Promise.resolve().then(() => (typeof data === 'function' ? data() : data)).then(res, rej) }; return o; }
 const store = { entries: [], scores: [], tickets: [], counters: {}, config: {}, pushes: [], notes: [], msgs: [], txs: [], credits: [], stories: [], batches: [], bank: [] };
