@@ -5,7 +5,8 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
+> Última actualización: **2026-12-04** — **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
+> otros bonos automáticos (#359, réplica #267/#268/#270 de BUFFALOGIROX; sección "Bono general de carga")** · antes: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
 > "🏦 Elegir cuenta" (#358, réplica #223 de AUTOREEMBOLSOSjygactivo; §11.4b)** · antes: **regalo a un jugador con bono activo → se UNIFICA con el bono anterior, tarjetas del cierre
 > en Transacciones y descripción detallada de toda acreditación hacia 1girox (#354–#357, réplica #236–#239 de CARGASGIROXactivo; §4.5)**.
 > Antes: **2026-11-22** — **candado anti pago doble entre cuentas/bancos, código COELSA del comprobante, alerta de pagos
@@ -211,7 +212,8 @@ modelos); sus migraciones corren únicamente si algo llamara a ese connectDB.
   `_bonusMultiplierFor`) + `usesCount/usesTotalBonus` —
   los consume `claimAutoPromoPercent` en `/api/admin/deposit` (sin bonus manual) y
   en la auto-carga hgcash, con reversión si la carga falla; prioridad ruleta
-  bienvenida → diaria → 1ª carga → lote), **BonusStrategyConfig** +
+  bienvenida → diaria → 1ª carga → historia → lote; desde #359 el **bono general de carga** compite con el
+  elegido y va el mayor — ver "Bono general de carga"), **BonusStrategyConfig** +
   **StrategyEnrollment** (estrategia por voto de encuesta — APAGADA),
   **EncuestaVote/EncuestaFire** (motor encuesta — bonos apagados),
   **InactividadFire** (motor inactivos — APAGADO).
@@ -786,6 +788,9 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
   índice único de HgcashCharge de nuestro lado y la idempotencia de 1girox del otro) →
   Transaction + mensaje + SLA. Fallo → se BORRA el HgcashCharge y es reintentable hasta
   3 veces (la reference estable impide que el reintento duplique la carga).
+  Si el reintento vuelve como `duplicate` (#359), el bono se da por aplicado solo si 1girox informa el MISMO
+  (`wagering.bonus`); si no, se liberan las reservas de bonos y queda nota interna. Desde #359 `charged = true` se marca
+  apenas 1girox confirma la carga (un error de Mongo después ya no borra el candado ni dispara reintento).
   **Fan-out** (#94, panel #322): reenvía el webhook crudo+firma a las otras páginas que
   comparten la cuenta hgcash. Destinos: `Config['hgcashFanout'].urls` (panel → Banco
   automático → "🔁 Reenviar los avisos…", hasta 5, `GET/POST/DELETE /api/admin/hgcash/fanout`);
@@ -1232,6 +1237,36 @@ El backfill de `usernameLower` corre en CADA arranque (idempotente) y setea
   con `geoip-lite` (#326) quedó pero sólo cubre esa ruta en EB (nadie la usa). ⚠️ Los crawlers
   de Meta (revisión de anuncios / preview) vienen de EE.UU. y ven la página vacía: si Meta
   rechaza anuncios por eso, agregar excepción por user-agent en el mismo `vercel.json`.
+
+## Bono general de carga (#359, réplica #267/#268/#270/#270b de BUFFALOGIROX)
+
+`Config['generalDepositBonus'] = { enabled, pct, capArs, excessPct, untilDate, rolloverX, maxBalanceArs }` →
+`getGeneralDepositBonusConfig()` (`active` = prendido + % > 0 + antes del fin del día `untilDate` en hora argentina;
+sin fecha válida NO está activo). Default APAGADO. Panel: COMANDOS → card "🎉 Bono general de carga" (`loadGeneralDepositBonusCfg` /
+`saveGeneralDepositBonusCfg`), `GET/POST /api/admin/general-deposit-bonus` (GET staff del panel; POST solo `role === 'admin'`; el
+POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedente ≤ %, rollover contra `bonus.multipliers` de 1girox).
+- **Monto:** `_generalBonusAmount` = `pct` hasta `capArs` (0 = sin tope) + `excessPct` del resto, redondeo hacia abajo.
+- **Decisión:** `_generalBonusFor(user, monto, competing)` NO reserva nada. `competing` = el bono que la carga ya iba a llevar.
+  Ajusta el monto a `bonus.fixed_min/fixed_max` de `girox.getPlatformConfig()` (un bono fuera de rango hace que 1girox rechace la
+  carga ENTERA): debajo del mínimo ⇒ sin general; arriba del máximo ⇒ recorte. Solo si gana (`> competing`, empate = queda el otro)
+  mira el saldo (`maxBalanceArs` > 0; `girox.getUserBalance(...,{fresh:true})` con tope `GENERAL_BONUS_BALANCE_TIMEOUT_MS` = 3 s;
+  saldo ≥ tope ⇒ sin general; sin respuesta ⇒ va CON el bono + nota) y valida el rollover propio (no permitido ⇒ el de siempre).
+  Devuelve `{ amount, pct, mult, rule, skippedNote, uncheckedNote, rangeNote }`; las notas las emite el llamador con la carga acreditada.
+- **Carga manual (`/api/admin/deposit`):** `competing` = el bonus que tipeó el cajero, o el automático reservado por la cadena
+  (ruleta bienvenida → diaria → 1ª carga → historia → lote) o, si no se reservó lote, `_peekAutoPromoAmount` (% de un lote vigente
+  sin reservarlo). Si gana el general: se REVIERTEN las reservas (`revertWelcome/DailyRoulettePercent`, `revertFirstChargeBonus`,
+  `revertStoryBonus`, `revertAutoPromoPercent`) y la carga va solo con el general; con el general no se marca usada la ruleta del
+  "bonus manual", ni la PromoBonus del cliente, ni el premio del fueguito. Aplica a TODA carga manual (también "sin transferencia").
+- **Carga automática (`hgcashAutoCarga`, hgcash y Finpro):** igual, con `competing` = el bono reservado (o el lote peek). Multicuenta
+  por banco (`_dupBank`) ⇒ sin general.
+- **Rollover:** `mult` null ⇒ `getGiroxBonusMultiplier()` (y el global lo pisa como siempre); con número ⇒ `bonusMultiplier: mult` +
+  `ignoreGlobalRollover:true`, y el mensaje al cliente lo informa (`applyRolloverVars(text, { rolloverX })`, `buildRolloverVars(forceX)`).
+- **Registro:** Bonificación propia `_recordAppliedBonusTx({ kind:'general_deposit' })` → `metadata.source:'general_deposit_bonus'`
+  (etiqueta "🎉 bono general de carga" en Transacciones) + nota interna "🎉 BONO GENERAL …" que dice a qué bono reemplazó.
+- ⚠️ Decisiones del owner (BUFFALOGIROX, 2026-12-04), quedan así: un general con rollover sobre un bono activo PISA lo que quedaba
+  del anterior (lo hace 1girox); el general se aplica a toda carga manual. Si el general le gana al bono de 1ª carga, ese se pierde
+  (la carga siguiente ya no es la primera). Sin cartel en la PWA: el cliente lo ve en el mensaje de la carga.
+- Test: `node scripts/test-general-bonus.js`.
 
 ## Cronograma de campañas programadas (#327, réplica del #190 de AUTOREEMBOLSOSjygactivo)
 

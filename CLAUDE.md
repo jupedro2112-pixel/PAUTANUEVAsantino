@@ -216,6 +216,13 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - **Lotes con regalo (#311):** el % de un lote automático usa `_loteBonusAmount` (tope
   del bono de 1ª carga a cualquier %), NO `computeAutoBonus` (que solo topea el 100%).
   Bono canjeado por código vence a `useHours` (24 h) del canje.
+- **Bono general de carga (#359, réplica #267/#268/#270 de BUFFALOGIROX):** `Config['generalDepositBonus']` (COMANDOS, apagado por
+  defecto, fecha de fin obligatoria, se apaga solo). `_generalBonusFor(user, monto, competing)` decide sin reservar nada: VA EL MAYOR
+  contra el bono que la carga ya llevaba (cajero, o el automático reservado — ruleta / 1ª carga / historia / lote — o un lote vigente);
+  si gana, el llamador REVIERTE las reservas. Un flujo de carga nuevo tiene que repetir eso (y respetar el recorte a
+  `fixed_min/fixed_max`, el saldo máximo y el rollover propio con `ignoreGlobalRollover`). En la carga automática un `duplicate` con
+  bono distinto al calculado no liquida nada (`_hgDupUnsure`). Detalle en `docs/ARCHITECTURE.md` "Bono general de carga".
+  Test: `node scripts/test-general-bonus.js`.
 - **Bonos automáticos APAGADOS por flags** (owner 2026-06-24): `INACTIVIDAD_DISABLED`
   y `BONUS_STRATEGY_DISABLED` (server.js) + `CHARGE_BONUSES_DISABLED`
   (notificationRulesService) + bonos de encuesta con `bDays=[]`. Tope 30% en TODO lo

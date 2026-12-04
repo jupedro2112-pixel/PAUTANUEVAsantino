@@ -826,7 +826,8 @@ async function _recordAppliedBonusTx(o) {
       welcome_roulette:   { source: 'welcome_roulette',   desc: `Ruleta de bienvenida — ${o.label || (o.pct + '%')} aplicado en carga de ${fmt(amt)}` },
       first_charge:       { source: 'first_charge_bonus', desc: `Bono de 1ª carga — sobre carga de ${fmt(amt)}` },
       auto_promo:         { source: 'notif_batch',        desc: `Lote con regalo — ${o.label || (o.pct + '%')} aplicado en carga de ${fmt(amt)}` },
-      story_bonus:        { source: 'story_bonus',        desc: `Historia — ${o.label || ('+' + o.pct + '%')} aplicado en carga de ${fmt(amt)}` } // #339
+      story_bonus:        { source: 'story_bonus',        desc: `Historia — ${o.label || ('+' + o.pct + '%')} aplicado en carga de ${fmt(amt)}` }, // #339
+      general_deposit:    { source: 'general_deposit_bonus', desc: `Bono general de carga — ${o.label || (o.pct + '%')} aplicado en carga de ${fmt(amt)}` } // #359
     };
     const k = kinds[o.kind]; if (!k) return null;
     const tx = await Transaction.create({
@@ -1930,9 +1931,11 @@ async function changePasswordByPhone(phone, newPassword) {
 // Si el comando NO tiene ninguna de las dos, en los mensajes de bono la frase se
 // AGREGA sola al final (así los comandos ya editados por el owner también la
 // muestran). Para que un comando NO la muestre: escribir {rollover_off} en él.
-async function buildRolloverVars() {
+async function buildRolloverVars(forceX = null) {
   let x = 0;
   try { const g = await getGlobalBonusRollover(); x = g.enabled ? g.effective : 0; } catch (_) {}
+  // #359: un bono con rollover PROPIO que pisa al global (bono general de carga) informa ESE rollover.
+  if (forceX != null && Number.isFinite(Number(forceX)) && Number(forceX) >= 0) x = Math.round(Number(forceX));
   const rollover = 'x' + x;
   const rollover_txt = x > 0
     ? `🎯 Este bono tiene ROLLOVER ${rollover}: para poder retirarlo tenés que apostar ${x} veces su valor (cualquier juego: slots, casino en vivo o deportes).`
@@ -1942,7 +1945,7 @@ async function buildRolloverVars() {
 async function applyRolloverVars(text, opts = {}) {
   if (text == null) return text;
   let out = String(text);
-  const rv = await buildRolloverVars();
+  const rv = await buildRolloverVars(opts.rolloverX != null ? opts.rolloverX : null);
   const hasVar = /\{rollover(_txt)?\}/.test(out);
   const off = /\{rollover_off\}/.test(out);
   out = out.replace(/\{rollover_off\}/g, '').replace(/\{rollover_txt\}/g, rv.rollover_txt).replace(/\{rollover\}/g, rv.rollover);
@@ -3232,18 +3235,40 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
       const _rouHgD = await claimDailyRoulettePercent(user.id, 'auto-hgcash');
       if (_rouHgD.claimed) { _rouHg = _rouHgD; _rouHgKind = 'daily'; }
     }
-    const _rouHgBonus = _rouHg.claimed ? await computeAutoBonus(amount, _rouHg.pct) : 0; // #285 tope del 100%
-    const _fcbHg = (_dupBank || _rouHg.claimed) ? { bonus: 0, claimed: false } : await claimFirstChargeBonus(user, Number(amount));
+    let _rouHgBonus = _rouHg.claimed ? await computeAutoBonus(amount, _rouHg.pct) : 0; // #285 tope del 100%
+    let _fcbHg = (_dupBank || _rouHg.claimed) ? { bonus: 0, claimed: false } : await claimFirstChargeBonus(user, Number(amount));
     // #339 BONO DE HISTORIA (+% reclamado en la app): si no hubo ruleta ni 1ª carga (ni multicuenta). Tope de lote.
-    const _stHg = (_dupBank || _rouHg.claimed || _fcbHg.claimed) ? { pct: 0, claimed: false } : await claimStoryBonusPercent(user.id, 'auto-hgcash');
-    const _stHgBonus = _stHg.claimed ? _loteBonusAmount(amount, _stHg.pct, _loteCfgFor(null, await getFirstChargeBonusConfig())) : 0;
+    let _stHg = (_dupBank || _rouHg.claimed || _fcbHg.claimed) ? { pct: 0, claimed: false } : await claimStoryBonusPercent(user.id, 'auto-hgcash');
+    let _stHgBonus = _stHg.claimed ? _loteBonusAmount(amount, _stHg.pct, _loteCfgFor(null, await getFirstChargeBonusConfig())) : 0;
     // #263 BONO DE LOTE AUTOMÁTICO: si no hubo ruleta ni 1ª carga ni historia (ni multicuenta).
-    const _loteHg = (_dupBank || _rouHg.claimed || _fcbHg.claimed || _stHg.claimed) ? { pct: 0, claimed: false } : await claimAutoPromoPercent(user, 'auto-hgcash');
-    const _loteHgBonus = _loteHg.claimed ? _loteBonusAmount(amount, _loteHg.pct, _loteCfgFor(_loteHg, await getFirstChargeBonusConfig())) : 0; // #311 tope del lote
-    const _hgBonus = _rouHgBonus > 0 ? _rouHgBonus : (_fcbHg.bonus || _stHgBonus || _loteHgBonus || 0);
+    let _loteHg = (_dupBank || _rouHg.claimed || _fcbHg.claimed || _stHg.claimed) ? { pct: 0, claimed: false } : await claimAutoPromoPercent(user, 'auto-hgcash');
+    let _loteHgBonus = _loteHg.claimed ? _loteBonusAmount(amount, _loteHg.pct, _loteCfgFor(_loteHg, await getFirstChargeBonusConfig())) : 0; // #311 tope del lote
+    let _hgBonus = _rouHgBonus > 0 ? _rouHgBonus : (_fcbHg.bonus || _stHgBonus || _loteHgBonus || 0);
+    // #359 BONO GENERAL DE CARGA: compite con el bono automático reservado arriba (o con el % de un lote vigente que no
+    // se reservó) y VA EL MAYOR. Si gana, se liberan las reservas (quedan para otra carga) y la carga va solo con el
+    // general. Multicuenta por banco (#259) ⇒ sin bono general, como cualquier bono automático.
+    const _genHg = _dupBank ? { amount: 0 } : await _generalBonusFor(user, Number(amount), Math.max(_hgBonus, _loteHg.claimed ? 0 : await _peekAutoPromoAmount(user, Number(amount))));
+    const _genHgBonus = _genHg.amount > 0 ? _genHg.amount : 0;
+    let _genHgReplaced = '';
+    if (_genHgBonus > 0) {
+      if (_rouHg.claimed) {
+        _genHgReplaced = `la ruleta ${_rouHgKind === 'daily' ? 'diaria' : 'de bienvenida'} +${_rouHg.pct}% (sigue pendiente)`;
+        if (_rouHgKind === 'daily') await revertDailyRoulettePercent(user.id, _rouHg.pct, _rouHg.label);
+        else await revertWelcomeRoulettePercent(user.id, 'auto-hgcash');
+        _rouHg = { pct: 0, claimed: false }; _rouHgBonus = 0;
+      }
+      if (_fcbHg.claimed) { _genHgReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; await revertFirstChargeBonus(user.id); _fcbHg = { bonus: 0, claimed: false }; }
+      if (_stHg.claimed) { _genHgReplaced = `la historia +${_stHg.pct}% (sigue pendiente)`; await revertStoryBonus(user.id, _stHg); _stHg = { pct: 0, claimed: false }; _stHgBonus = 0; }
+      if (_loteHg.claimed) { _genHgReplaced = `el lote ${_loteHg.label || ''} (sigue vigente)`; await revertAutoPromoPercent(_loteHg); _loteHg = { pct: 0, claimed: false }; _loteHgBonus = 0; }
+      _hgBonus = _genHgBonus;
+    }
     const result = await girox.depositToUser(
       user.username, Number(amount), `Carga automática (${_bkN})`, _ref,
-      _hgBonus > 0 ? { bonusAmount: _hgBonus, bonusMultiplier: await _bonusMultiplierFor(_loteHgBonus > 0 && _hgBonus === _loteHgBonus ? _loteHg : null) } : null
+      _hgBonus > 0
+        ? (_genHgBonus > 0
+            ? Object.assign({ bonusAmount: _hgBonus, bonusMultiplier: _genHg.mult != null ? _genHg.mult : await getGiroxBonusMultiplier() }, _genHg.mult != null ? { ignoreGlobalRollover: true } : {})
+            : { bonusAmount: _hgBonus, bonusMultiplier: await _bonusMultiplierFor(_loteHgBonus > 0 && _hgBonus === _loteHgBonus ? _loteHg : null) })
+        : null
     );
     if (!result.success) {
       if (_rouHg.claimed) {
@@ -3257,9 +3282,42 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
       await hgcashHandleChargeFailure(movClaim || movement, comprobante, result.error || 'fallo deposit', dataDesc, user);
       return;
     }
+    charged = true; // #359 (réplica #270b): la plata YA entró — un error de acá en más no puede borrar el candado ni tratarse como carga fallida
     // Carga OK pero el bono adjunto falló → revertir la marca (lo recibe en la
     // próxima carga) y seguir (la carga entró igual).
-    const _hgBonusApplied = _hgBonus > 0 && !result.bonusFailed;
+    let _hgBonusApplied = _hgBonus > 0 && !result.bonusFailed;
+    // #359 (réplica #270/#270b de BUFFALOGIROX): "duplicate" = esta transferencia YA había entrado en un intento anterior
+    // (la misma reference vip-hg-…) y la plataforma no acreditó nada nuevo. El bono de AQUEL intento pudo ser otro (entre
+    // intentos cambian el saldo, el bono general, los lotes, la ruleta). Si la plataforma informa el MISMO bono que el
+    // calculado ahora ⇒ camino normal. Si informa otro o no lo informa (`_hgDupUnsure`) ⇒ se registra el informado (o $0),
+    // se LIBERAN las reservas de este intento (nada se consume) y queda un aviso interno para revisarlo.
+    let _hgDupUnsure = false, _hgDupNote = '', _hgDupKnown = null;
+    if (result.duplicate) {
+      const _wb = result.data && result.data.wagering && result.data.wagering.bonus;
+      const _wbAmt = _wb ? (_wb.amount != null ? _wb.amount : _wb.bonus_amount) : null;
+      _hgDupKnown = (_wbAmt != null && Number.isFinite(Number(_wbAmt))) ? Math.max(0, Math.round(Number(_wbAmt))) : null;
+      if (!(_hgBonus > 0) && (_hgDupKnown == null || _hgDupKnown === 0)) {
+        // sin bono ahora y sin bono informado: nada que revisar
+      } else if (_hgDupKnown != null && !result.bonusFailed && Math.abs(_hgDupKnown - _hgBonus) < 1) {
+        // mismo bono ⇒ camino normal (se liquidan las reservas)
+      } else {
+        _hgDupUnsure = true;
+        _hgBonusApplied = false;
+        if (_rouHg.claimed) {
+          if (_rouHgKind === 'daily') await revertDailyRoulettePercent(user.id, _rouHg.pct, _rouHg.label);
+          else await revertWelcomeRoulettePercent(user.id, 'auto-hgcash');
+          _rouHg = { pct: 0, claimed: false };
+        }
+        if (_fcbHg.claimed) { await revertFirstChargeBonus(user.id); _fcbHg = { bonus: 0, claimed: false }; }
+        if (_stHg.claimed) { await revertStoryBonus(user.id, _stHg); _stHg = { pct: 0, claimed: false }; }
+        if (_loteHg.claimed) { await revertAutoPromoPercent(_loteHg); _loteHg = { pct: 0, claimed: false }; }
+        _hgDupNote = '⚠️ Esta transferencia ya había entrado en un intento anterior (la plataforma la devolvió como REPETIDA: no se acreditó dos veces). '
+          + (_hgDupKnown != null && !result.bonusFailed ? `La plataforma informa $${_hgDupKnown.toLocaleString('es-AR')} de bono en aquel intento (ahora correspondía $${Number(_hgBonus).toLocaleString('es-AR')}).` : 'La plataforma no informó qué bono llevó aquel intento: acá quedó registrada SIN bono.')
+          + ' No se marcó como usado ningún bono pendiente ni de lote: siguen VIVOS y se aplican solos en su próxima carga. Revisá los movimientos del cliente en la plataforma y, si ya los recibió, quitáselos antes de que vuelva a cargar.';
+      }
+    }
+    // Bono que quedó en la carga (para la Transaction y el mensaje): el calculado, o en un duplicado dudoso el informado.
+    const _hgBonusFinal = _hgDupUnsure ? ((_hgDupKnown != null && !result.bonusFailed) ? _hgDupKnown : 0) : (_hgBonusApplied ? _hgBonus : 0);
     if (_fcbHg.claimed && !_hgBonusApplied) await revertFirstChargeBonus(user.id);
     if (_stHg.claimed) { // #339
       if (_hgBonusApplied) await settleStoryBonus(_stHg, user, Number(amount), _stHgBonus);
@@ -3280,12 +3338,11 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
       $set: { matchStatus: 'auto_charged', matchedUserId: user.id, matchedUsername: user.username, matchedComprobanteId: comprobante.id, chargedAt: new Date() }
     });
     await Comprobante.updateOne({ id: comprobante.id }, { $set: { bankMatchStatus: 'auto_charged', matchedMovementId: movement.movementId, autoCharged: true } });
-    charged = true; // ya acreditó: cualquier error posterior NO debe disparar reintento
 
     try { await recordUserActivity(user.id, 'deposit', Number(amount)); } catch (_) {}
     const _hgDepTx = await Transaction.create({
       id: uuidv4(), type: 'deposit', amount: Number(amount),
-      bonus: _hgBonusApplied ? _hgBonus : 0,
+      bonus: _hgBonusFinal, // #359: en un duplicado dudoso, el bono que informó la plataforma (o 0)
       username: user.username, userId: user.id,
       description: `Carga automática ${_bkN} (${opDesc})`,
       adminUsername: 'auto-hgcash', adminRole: 'system',
@@ -3305,6 +3362,24 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
           adminUsername: 'auto-hgcash', adminRole: 'system' });
         if (_bk === 'daily_roulette') await _markDailySpinPctUsed(user.id, { usedBy: 'auto-hgcash', depositAmount: Number(amount), bonusAmount: _hgBonus, txId: _hgDepTx && _hgDepTx.id });
       }
+      // #359 BONO GENERAL DE CARGA: Bonificación propia (ningún otro bono se consumió).
+      if (_genHgBonus > 0) {
+        await _recordAppliedBonusTx({ user, kind: 'general_deposit', pct: _genHg.pct, label: _genHg.rule, bonusAmount: _hgBonus,
+          depositAmount: Number(amount), depositTxId: _hgDepTx && _hgDepTx.id, transactionId: _hgDepTx && _hgDepTx.transactionId,
+          adminUsername: 'auto-hgcash', adminRole: 'system' });
+        logger.info(`[bono-general] ${user.username} — ${_genHg.pct}% = $${_hgBonus} sobre $${amount} (auto-hgcash)`);
+      }
+    }
+    // #359 duplicado dudoso: el bono informado por la plataforma queda solo en `bonus` de la carga (sin Bonificación propia: no se sabe de qué tipo fue).
+    if (_hgDupUnsure) _emitAdminOnlyChatNote(user.id, user.username, '🏦 ' + _hgDupNote).catch(() => {});
+    // #359 avisos internos del bono general (no aplican a un duplicado dudoso: lo calculado ahora no es lo que llevó la carga).
+    if (!_hgDupUnsure && _genHg.skippedNote) _emitAdminOnlyChatNote(user.id, user.username, _genHg.skippedNote).catch(() => {});
+    if (!_hgDupUnsure && _genHg.uncheckedNote && _genHgBonus > 0 && _hgBonusApplied) _emitAdminOnlyChatNote(user.id, user.username, _genHg.uncheckedNote).catch(() => {});
+    if (!_hgDupUnsure && _genHg.rangeNote && (!(_genHgBonus > 0) || _hgBonusApplied)) _emitAdminOnlyChatNote(user.id, user.username, _genHg.rangeNote).catch(() => {});
+    if (!_hgDupUnsure && _genHgBonus > 0) {
+      _emitAdminOnlyChatNote(user.id, user.username, _hgBonusApplied
+        ? `🎉 BONO GENERAL: se aplicó AUTOMÁTICO ${_genHg.rule} = $${Number(_hgBonus).toLocaleString('es-AR')} en la carga automática de $${Number(amount).toLocaleString('es-AR')}${_genHg.mult != null ? ' · rollover x' + _genHg.mult : ''}.${_genHgReplaced ? ' Era el bono MAYOR: reemplazó a ' + _genHgReplaced + '.' : ''} No hay que marcar nada.`
+        : `⚠️ El bono general de $${Number(_hgBonus).toLocaleString('es-AR')} NO entró (la plataforma lo rechazó; la carga sí entró): aplicalo a mano con Bonificación si corresponde.${_genHgReplaced ? ' Los otros bonos del cliente (' + _genHgReplaced + ') no se tocaron.' : ''}`).catch(() => {});
     }
 
     // Meta CAPI — Purchase (la AUTO-CARGA no lo disparaba → los partners no
@@ -3344,7 +3419,7 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
       : `🔒💰 Depósito de $${Number(amount).toLocaleString('es-AR')} acreditado con éxito. ✅\n💸 Tu nuevo saldo es ${balStr} 💸`;
     const depositTpl = resolveSysContent(depositCmd, _hgFallback);
     if (depositTpl) { // null = comando vaciado a propósito → no enviar mensaje al cliente
-      const clientMsg = (await applyRolloverVars(depositTpl, { bonus: !!_hgBonusApplied })).replace(/\{amount\}/g, Number(amount)).replace(/\{bonus\}/g, _hgBonusApplied ? _hgBonus : 0).replace(/\{balance\}/g, newBalance !== null ? newBalance : 'actualizándose');
+      const clientMsg = (await applyRolloverVars(depositTpl, { bonus: !!_hgBonusApplied, rolloverX: (_genHgBonus > 0 && _genHg.mult != null) ? _genHg.mult : null })).replace(/\{amount\}/g, Number(amount)).replace(/\{bonus\}/g, _hgBonusApplied ? _hgBonus : 0).replace(/\{balance\}/g, newBalance !== null ? newBalance : 'actualizándose');
       const sysMsg = await Message.create({
         id: uuidv4(), senderId: 'admin', senderUsername: 'Sistema', senderRole: 'admin',
         receiverId: user.id, receiverRole: 'user', content: clientMsg, type: 'system', timestamp: new Date(), read: false
@@ -3359,7 +3434,7 @@ async function hgcashAutoCarga({ movement, comprobante, mode }) {
     if (newBalance !== null) {
       // #282: el cartel "¡Carga acreditada!" de la PWA muestra el bono y su ROLLOVER.
       const _bp = { balance: newBalance };
-      if (_hgBonusApplied) { _bp.bonusAmount = _hgBonus; try { _bp.rolloverX = await applyGlobalRollover(await getGiroxBonusMultiplier()); } catch (_) {} }
+      if (_hgBonusApplied) { _bp.bonusAmount = _hgBonus; try { _bp.rolloverX = (_genHgBonus > 0 && _genHg.mult != null) ? _genHg.mult : await applyGlobalRollover(await getGiroxBonusMultiplier()); } catch (_) {} } // #359 rollover propio del bono general
       io.to(`user_${user.id}`).emit('balance_updated', _bp);
     }
 
@@ -11105,19 +11180,45 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
         if (_lc.claimed) { _loteClaim = _lc; _lotePct = _lc.pct; }
       }
     }
-    const _autoBonus = _roulPct > 0 ? await computeAutoBonus(amount, _roulPct) // #285 tope del 100%
+    let _autoBonus = _roulPct > 0 ? await computeAutoBonus(amount, _roulPct) // #285 tope del 100%
       : _fcbBonus > 0 ? _fcbBonus
       : _stPct > 0 ? _loteBonusAmount(amount, _stPct, _loteCfgFor(null, await getFirstChargeBonusConfig())) // #339 historia: mismo tope que un lote
       : _lotePct > 0 ? _loteBonusAmount(amount, _lotePct, _loteCfgFor(_loteClaim, await getFirstChargeBonusConfig())) : 0; // #311 tope del lote
-    const _effectiveBonus = _autoBonus > 0 ? _autoBonus : parseFloat(bonus);
+    // #359 BONO GENERAL DE CARGA: compite con lo que esta carga ya iba a llevar y VA EL MAYOR (nunca se suman):
+    // el bono que tipeó el cajero, o el automático reservado arriba (o, si no se reservó un lote, el % de un lote vigente).
+    // Si gana el general, se LIBERA lo reservado (ruleta / 1ª carga / historia / lote quedan para otra carga) y la carga
+    // va solo con el general. Un bono del cajero MAYOR o IGUAL no se pisa.
+    const _agentBonusTyped = parseFloat(bonus) > 0 ? parseFloat(bonus) : 0;
+    const _genCompeting = _agentBonusTyped > 0 ? _agentBonusTyped
+      : Math.max(_autoBonus, _loteClaim ? 0 : await _peekAutoPromoAmount(user, amount));
+    const _gen = await _generalBonusFor(user, amount, _genCompeting);
+    const _genBonus = _gen.amount > 0 ? _gen.amount : 0;
+    let _genReplaced = '';
+    if (_genBonus > 0) {
+      if (_agentBonusTyped > 0) _genReplaced = `el bonus de $${_agentBonusTyped.toLocaleString('es-AR')} que puso el cajero`;
+      if (_roulClaimed) {
+        _genReplaced = `la ruleta ${_roulKind === 'daily' ? 'diaria' : 'de bienvenida'} +${_roulPct}% (sigue pendiente)`;
+        if (_roulKind === 'daily') await revertDailyRoulettePercent(user.id, _roulPct, _roulLabel);
+        else await revertWelcomeRoulettePercent(user.id, _roulBy);
+        _roulClaimed = false; _roulPct = 0;
+      }
+      if (_fcbClaimed) { _genReplaced = 'el bono de 1ª carga (ese ya no se aplica: solo vale en la primera)'; await revertFirstChargeBonus(user.id); _fcbClaimed = false; _fcbBonus = 0; }
+      if (_stClaim) { _genReplaced = `la historia +${_stPct}% (sigue pendiente)`; await revertStoryBonus(user.id, _stClaim); _stClaim = null; _stPct = 0; }
+      if (_loteClaim) { _genReplaced = `el lote ${_loteClaim.label || ''} (sigue vigente)`; await revertAutoPromoPercent(_loteClaim); _loteClaim = null; _lotePct = 0; }
+      _autoBonus = 0;
+    }
+    const _effectiveBonus = _genBonus > 0 ? _genBonus : (_autoBonus > 0 ? _autoBonus : parseFloat(bonus));
 
     const bonusRequested = _effectiveBonus > 0;
     const _depTxId = uuidv4();
     // bonusMultiplier OBLIGATORIO cuando va bonus_amount (lo exige la API).
+    // #359: el bono general con rollover PROPIO lo manda aunque el global esté encendido (ignoreGlobalRollover).
     const result = await girox.depositToUser(
       user.username, parseFloat(amount), description, `vip-dep-${_depTxId}`,
       bonusRequested
-        ? { bonusAmount: _effectiveBonus, bonusMultiplier: await _bonusMultiplierFor(_lotePct > 0 ? _loteClaim : null) }
+        ? (_genBonus > 0
+            ? Object.assign({ bonusAmount: _effectiveBonus, bonusMultiplier: _gen.mult != null ? _gen.mult : await getGiroxBonusMultiplier() }, _gen.mult != null ? { ignoreGlobalRollover: true } : {})
+            : { bonusAmount: _effectiveBonus, bonusMultiplier: await _bonusMultiplierFor(_lotePct > 0 ? _loteClaim : null) })
         : null
     );
 
@@ -11197,7 +11298,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
         if (_roulClaimed && bonusActuallyApplied) {
           await _emitAdminOnlyChatNote(user.id, user.username,
             `🎡 Ruleta ${_roulKind === 'daily' ? 'DIARIA' : 'de bienvenida'}: se aplicó AUTOMÁTICO el ${_roulPct}% (${_roulLabel || ''}) = $${Number(_autoBonus).toLocaleString('es-AR')} sobre esta carga de $${Number(amount).toLocaleString('es-AR')}. Premio marcado como USADO.`);
-        } else if (parseFloat(bonus) > 0 && bonusActuallyApplied) {
+        } else if (parseFloat(bonus) > 0 && bonusActuallyApplied && !(_genBonus > 0)) { // #359: con el bono general la ruleta NO se gasta
           const _rcm = await claimWelcomeRoulettePercent(user.id, _roulBy);
           if (_rcm.claimed) {
             await _emitAdminOnlyChatNote(user.id, user.username,
@@ -11224,6 +11325,17 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
           if (_bk === 'daily_roulette') await _markDailySpinPctUsed(user.id, { usedBy: _roulBy, depositAmount: parseFloat(amount), bonusAmount: _autoBonus, txId: _depTxId });
         }
       }
+      // #359 BONO GENERAL DE CARGA aplicado: Bonificación propia + nota interna (no se consumió ningún otro bono).
+      if (bonusActuallyApplied && _genBonus > 0) {
+        await _recordAppliedBonusTx({ user, kind: 'general_deposit', pct: _gen.pct, label: _gen.rule, bonusAmount: _genBonus, depositAmount: parseFloat(amount), depositTxId: _depTxId,
+          transactionId: result.data?.transfer_id || result.data?.transferId, adminUsername: req.user?.username || 'auto', adminRole: req.user?.role || 'admin' });
+        logger.info(`[bono-general] ${user.username} — ${_gen.pct}% = $${_genBonus} sobre $${amount} (${req.user?.username || '?'})`);
+        _emitAdminOnlyChatNote(user.id, user.username,
+          `🎉 BONO GENERAL: se aplicó AUTOMÁTICO ${_gen.rule} = $${Number(_genBonus).toLocaleString('es-AR')} sobre esta carga de $${Number(amount).toLocaleString('es-AR')}${_gen.mult != null ? ' · rollover x' + _gen.mult : ''}.${_genReplaced ? ' Era el bono MAYOR: reemplazó a ' + _genReplaced + '.' : ''} No hay que marcar nada.`).catch(() => {});
+      }
+      if (_gen.skippedNote) _emitAdminOnlyChatNote(user.id, user.username, _gen.skippedNote).catch(() => {});
+      if (_gen.uncheckedNote && _genBonus > 0 && bonusActuallyApplied) _emitAdminOnlyChatNote(user.id, user.username, _gen.uncheckedNote).catch(() => {});
+      if (_gen.rangeNote && (!(_genBonus > 0) || bonusActuallyApplied)) _emitAdminOnlyChatNote(user.id, user.username, _gen.rangeNote).catch(() => {});
 
       // hgcash: si esta carga MANUAL corresponde a una transferencia hgcash pendiente
       // de ese usuario (mismo monto), marcarla como cargada → no se auto-carga después.
@@ -11233,7 +11345,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       // ROI de las estrategias: si el depósito incluyó bono, marcamos el
       // PromoBonus vigente del usuario como usado y guardamos el monto de
       // la carga. Con eso los reportes calculan ingreso / costo / ROI.
-      if (parseFloat(bonus) > 0) {
+      if (parseFloat(bonus) > 0 && !(_genBonus > 0)) { // #359: si ganó el bono general, la promo del cliente no se gasta
         try {
           // #263: un bono AUTOMÁTICO de alcance 'all' (todas las cargas) no se
           // consume porque el agente haya cargado bonus a mano una vez.
@@ -11252,7 +11364,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       // se considera consumido. Limpiamos el flag de forma atómica (solo si estaba
       // en true) para que el cartel deje de aparecerle al cliente y no se pueda
       // volver a reclamar (antes el flag nunca se limpiaba = bono 100% infinito).
-      if (bonusActuallyApplied) {
+      if (bonusActuallyApplied && !(_genBonus > 0)) { // #359: el bono general no gasta el premio del fueguito
         try {
           const fireClear = await FireStreak.updateOne(
             { userId: user.id, pendingNextLoadBonus: true },
@@ -11303,7 +11415,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       // para que lo aplique manualmente.
       const includeBonusInMessage = bonusRequested && bonusActuallyApplied;
       if (depositCmd && depositCmd.response) {
-        messageContent = (await applyRolloverVars(depositCmd.response, { bonus: includeBonusInMessage }))
+        messageContent = (await applyRolloverVars(depositCmd.response, { bonus: includeBonusInMessage, rolloverX: (_genBonus > 0 && _gen.mult != null) ? _gen.mult : null })) // #359 rollover propio del bono general
           .replace(/\{amount\}/g, amount)
           .replace(/\{bonus\}/g, includeBonusInMessage ? _effBonusApplied : 0)
           .replace(/\{balance\}/g, newBalance !== null ? newBalance : 'actualizándose');
@@ -11358,7 +11470,7 @@ app.post('/api/admin/deposit', authMiddleware, depositorMiddleware, async (req, 
       // que reintentar el bonus manualmente. El cliente NO ve este mensaje.
       if (bonusRequested && !bonusActuallyApplied) {
         try {
-          const alertContent = `⚠️ BONUS NO APLICADO en la plataforma\n\n• Carga: $${amount} ✅ acreditada\n• Bonus pedido: $${bonus} ❌ NO acreditado\n• Motivo: ${bonusJgResult?.error || 'desconocido'}\n\nReintentá el bonus desde el botón "Bonus". El cliente NO fue informado del bonus.`;
+          const alertContent = `⚠️ BONUS NO APLICADO en la plataforma\n\n• Carga: $${amount} ✅ acreditada\n• Bonus pedido: $${_effectiveBonus}${_genBonus > 0 ? ' (bono general de carga)' : ''} ❌ NO acreditado\n• Motivo: ${bonusJgResult?.error || 'desconocido'}\n\nReintentá el bonus desde el botón "Bonus". El cliente NO fue informado del bonus.`;
           const alertMsg = await Message.create({
             id: uuidv4(),
             senderId: 'admin',
@@ -14314,6 +14426,188 @@ app.post('/api/admin/first-charge-bonus', authMiddleware, adminMiddleware, async
     logger.warn(`[first-charge-bonus] guardar config falló: ${e.message}`);
     res.status(500).json({ error: 'Error del servidor' });
   }
+});
+
+// ============================================================
+// #359 BONO GENERAL DE CARGA (réplica #267/#268/#270/#270b de BUFFALOGIROX; owner allá 2026-11-27: "un 20% en todas
+// las cargas hasta fin de mes, sin cargarlo a mano").
+// Config['generalDepositBonus'] = { enabled, pct, capArs, excessPct, untilDate:'YYYY-MM-DD', rolloverX, maxBalanceArs }.
+// Default APAGADO y SIEMPRE con fecha de fin (regala plata real): vale hasta las 23:59:59 (hora argentina) de `untilDate`
+// y se apaga solo. Lo aplican los DOS caminos de carga (manual `/api/admin/deposit` y automática `hgcashAutoCarga`) con
+// `_generalBonusFor`: compite con el bono automático que ya reservó la carga (ruleta, 1ª carga, historia, lote) o con el
+// bono que tipeó el cajero y VA EL MAYOR (nunca se suman). Si gana el general, la carga libera (revert) lo que había
+// reservado: los otros bonos NO se consumen. `rolloverX` null = el rollover de siempre de los bonos de carga (global /
+// GIROX_BONUS_MULTIPLIER); un número = ese rollover aunque el global esté encendido (va con ignoreGlobalRollover).
+// `maxBalanceArs` > 0 = sin bono general si el cliente ya tiene ese saldo o más ANTES de la carga (lectura con tope 3 s;
+// sin respuesta a tiempo ⇒ va CON el bono y queda nota interna). 0 = no se mira el saldo.
+// ============================================================
+const GENERAL_DEPOSIT_BONUS_DEFAULT = { enabled: false, pct: 20, capArs: 0, excessPct: 0, untilDate: null, untilMs: null, rolloverX: null, maxBalanceArs: 0 };
+const GENERAL_BONUS_BALANCE_TIMEOUT_MS = 3000; // lo máximo que la revisión de saldo puede demorar una carga
+function _generalBonusUntilMs(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return null;
+  const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  if (day.getUTCFullYear() !== Number(m[1]) || day.getUTCMonth() !== Number(m[2]) - 1 || day.getUTCDate() !== Number(m[3])) return null; // 31-nov, 30-feb…
+  const ms = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1, 3, 0, 0) - 1; // 23:59:59.999 ART (UTC-3)
+  return Number.isFinite(ms) ? ms : null;
+}
+// Monto del bono general: `pct` hasta `capArs` de la carga (0 = sin tope) y `excessPct` sobre el resto. Redondeo hacia abajo.
+function _generalBonusAmount(amount, c) {
+  const a = Math.max(0, Number(amount) || 0);
+  if (!c || !(a > 0)) return 0;
+  const cap = Number(c.capArs) > 0 ? Number(c.capArs) : a;
+  const g = Math.floor(Math.min(a, cap) * (Number(c.pct) || 0) / 100 + Math.max(0, a - cap) * (Number(c.excessPct) || 0) / 100);
+  return Number.isFinite(g) && g > 0 ? g : 0;
+}
+function _generalBonusRuleText(c) {
+  const money = (n) => '$' + Math.round(Number(n) || 0).toLocaleString('es-AR');
+  if (!(Number(c && c.capArs) > 0)) return `${c.pct}% sobre toda la carga`;
+  return `${c.pct}% hasta ${money(c.capArs)} de carga y ${c.excessPct}% sobre el resto`;
+}
+async function getGeneralDepositBonusConfig() {
+  const d = GENERAL_DEPOSIT_BONUS_DEFAULT;
+  let c = { ...d };
+  try {
+    const raw = await getConfig('generalDepositBonus', null);
+    if (raw && typeof raw === 'object') {
+      const n = (v, def, max) => { const x = Math.round(Number(v)); return Number.isFinite(x) && x >= 0 && x <= max ? x : def; };
+      const untilMs = _generalBonusUntilMs(raw.untilDate);
+      const rx = (raw.rolloverX === null || raw.rolloverX === undefined || raw.rolloverX === '') ? null : Math.round(Number(raw.rolloverX));
+      c = { enabled: raw.enabled === true, pct: n(raw.pct, d.pct, 200), capArs: n(raw.capArs, d.capArs, 100000000), excessPct: n(raw.excessPct, d.excessPct, 200),
+        maxBalanceArs: n(raw.maxBalanceArs, 0, 100000000),
+        untilDate: untilMs ? String(raw.untilDate) : null, untilMs, rolloverX: (rx != null && Number.isFinite(rx) && rx >= 0 && rx <= 50) ? rx : null };
+    }
+  } catch (_) {}
+  c.active = c.enabled === true && c.pct > 0 && !!c.untilMs && Date.now() < c.untilMs;
+  return c;
+}
+// Cuánto daría HOY el % automático de un lote vigente del cliente (SIN reservarlo): para comparar con el bono general
+// cuando la carga no reservó el lote (porque ganó la ruleta / 1ª carga / historia por prioridad).
+async function _peekAutoPromoAmount(user, amount) {
+  try {
+    const uname = String((user && user.username) || '').toLowerCase();
+    if (!uname) return 0;
+    const now = new Date();
+    const pb = await PromoBonus.findOne({ username: uname, status: 'active', expiresAt: { $gt: now }, autoApply: true, percent: { $gt: 0 } }).sort({ activatedAt: -1 }).lean();
+    if (!pb || !_inDailyWindow(pb.applyFromMin, pb.applyToMin, now)) return 0;
+    const capSrc = { capARS: pb.capARS == null ? null : Number(pb.capARS), capExcessPct: pb.capExcessPct == null ? null : Number(pb.capExcessPct) };
+    return _loteBonusAmount(Number(amount), Number(pb.percent), _loteCfgFor(capSrc, await getFirstChargeBonusConfig())) || 0;
+  } catch (_) { return 0; }
+}
+// ¿Va el bono general en ESTA carga? `competing` = el bono que la carga ya iba a llevar (el automático reservado, el
+// del cajero o el % de un lote vigente). Devuelve { amount (0 = no va), pct, mult (rollover propio validado o null),
+// rule, skippedNote, uncheckedNote, rangeNote }. NO reserva ni consume nada: el llamador libera lo que haya reservado
+// si `amount > 0`. Las notas las emite el LLAMADOR con la carga ya acreditada.
+async function _generalBonusFor(user, amount, competing) {
+  const out = { amount: 0, pct: 0, mult: null, rule: '', skippedNote: '', uncheckedNote: '', rangeNote: '' };
+  try {
+    const a = Number(amount) || 0;
+    const comp = Math.max(0, Number(competing) || 0);
+    if (!user || !(a > 0)) return out;
+    const gb = await getGeneralDepositBonusConfig();
+    if (!gb.active) return out;
+    out.pct = gb.pct; out.rule = _generalBonusRuleText(gb);
+    let g = _generalBonusAmount(a, gb);
+    let clipNote = '';
+    // #270 de BUFFALOGIROX: el bono viaja DENTRO del depósito y 1girox lo limita a bonus.fixed_min/fixed_max: fuera de rango
+    // rechaza la CARGA ENTERA (bonus_out_of_range). Debajo del mínimo ⇒ sin bono general; arriba del máximo ⇒ se recorta al
+    // máximo. Config ilegible ⇒ se manda como sale (no se puede confirmar el límite).
+    if (g > 0) {
+      try {
+        const pcR = await girox.getPlatformConfig();
+        const bR = pcR && pcR.success && pcR.config && pcR.config.bonus;
+        const bMin = bR ? (Number(bR.fixed_min) || 0) : 0;
+        const bMax = bR ? (Number(bR.fixed_max) || 0) : 0;
+        if (bMin > 0 && g < bMin) {
+          if (g > comp) out.rangeNote = `🎉 Bono general: esta carga va SIN el ${gb.pct}% porque el bono ($${g.toLocaleString('es-AR')}) es menor al mínimo de bono que acepta la plataforma ($${bMin.toLocaleString('es-AR')}).`;
+          g = 0;
+        } else if (bMax > 0 && g > bMax) {
+          clipNote = `🎉 Bono general: el ${gb.pct}% daba $${g.toLocaleString('es-AR')}, pero la plataforma acepta como máximo $${bMax.toLocaleString('es-AR')} de bono por carga: se le dio $${bMax.toLocaleString('es-AR')}.`;
+          g = bMax;
+        }
+      } catch (_) { /* sin config: se manda como sale */ }
+    }
+    if (!(g > 0) || !(g > comp)) return out; // empate o menor ⇒ queda lo que ya iba
+    // #268 de BUFFALOGIROX: saldo máximo. Se consulta recién acá (solo si el general iba a ganar): una lectura con tope de
+    // 3 s; sin respuesta a tiempo ⇒ la carga sigue CON el bono, sin revisar, y queda el aviso interno.
+    if (gb.maxBalanceArs > 0) {
+      let bal = null;
+      try {
+        const br = await Promise.race([girox.getUserBalance(user.username, { fresh: true }), new Promise((r) => setTimeout(() => r(null), GENERAL_BONUS_BALANCE_TIMEOUT_MS))]);
+        if (br && br.success && br.balance != null && Number.isFinite(Number(br.balance))) bal = Number(br.balance);
+      } catch (_) {}
+      const lim = '$' + gb.maxBalanceArs.toLocaleString('es-AR');
+      if (bal == null) {
+        out.uncheckedNote = `⚠️ Bono general: esta carga llevó el ${gb.pct}% SIN revisar el saldo del cliente (la plataforma no respondió a tiempo o no informó el saldo). El bono solo corresponde con saldo menor a ${lim}: si querés, revisalo en la plataforma.`;
+        logger.warn(`[bono-general] ${user.username}: saldo no leído a tiempo — se da el bono sin revisar`);
+      } else if (bal >= gb.maxBalanceArs) {
+        out.skippedNote = `🎉 Bono general: esta carga va SIN el ${gb.pct}% porque el cliente tenía $${Math.round(bal).toLocaleString('es-AR')} de saldo (el bono solo va con saldo menor a ${lim}).`;
+        logger.info(`[bono-general] ${user.username}: sin bono general — saldo $${bal} ≥ $${gb.maxBalanceArs}`);
+        return out;
+      }
+    }
+    out.amount = g;
+    if (clipNote) out.rangeNote = clipNote;
+    // Rollover propio SOLO si la plataforma lo permite hoy: uno inválido rechazaría la carga ENTERA. Si no se puede
+    // confirmar (config caída) o dejó de estar permitido, sale con el rollover de siempre.
+    if (gb.rolloverX != null) {
+      try {
+        const pc = await girox.getPlatformConfig();
+        const allowed = (pc && pc.success && pc.config && pc.config.bonus && Array.isArray(pc.config.bonus.multipliers)) ? pc.config.bonus.multipliers.map(Number) : null;
+        if (allowed && allowed.includes(Number(gb.rolloverX))) out.mult = Number(gb.rolloverX);
+        else logger.warn(`[bono-general] rollover x${gb.rolloverX} no confirmado como permitido por la plataforma: se usa el de siempre`);
+      } catch (_) { /* queda el de siempre */ }
+    }
+  } catch (e) { logger.warn(`[bono-general] no evaluado para ${user && user.username}: ${e.message}`); out.amount = 0; }
+  return out;
+}
+
+// Config del BONO GENERAL DE CARGA (COMANDOS; GET staff, POST solo admin general).
+function _generalBonusPublic(c) {
+  return { enabled: c.enabled, active: c.active, pct: c.pct, capArs: c.capArs, excessPct: c.excessPct, untilDate: c.untilDate, rolloverX: c.rolloverX, maxBalanceArs: c.maxBalanceArs,
+    expired: c.enabled && !c.active && !!c.untilMs && Date.now() >= c.untilMs, text: _generalBonusRuleText(c) };
+}
+app.get('/api/admin/general-deposit-bonus', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    const c = await getGeneralDepositBonusConfig();
+    let general = null; try { general = await getGiroxBonusMultiplier(); } catch (_) {}
+    res.json({ ..._generalBonusPublic(c), generalRollover: general });
+  } catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
+});
+app.post('/api/admin/general-deposit-bonus', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Solo admin general' });
+    const b = req.body || {};
+    let pct = Math.round(Number(b.pct));
+    const capArs = Math.round(Number(b.capArs) || 0), excessPct = Math.round(Number(b.excessPct) || 0);
+    const maxBalanceArs = Math.round(Number(b.maxBalanceArs) || 0);
+    if (b.enabled !== true && !(pct >= 1)) pct = GENERAL_DEPOSIT_BONUS_DEFAULT.pct; // apagado y sin %: se guarda el de fábrica
+    if (!Number.isFinite(pct) || pct < 1 || pct > 200) return res.status(400).json({ error: 'El % del bono tiene que estar entre 1 y 200.' });
+    if (!Number.isFinite(capArs) || capArs < 0 || capArs > 100000000) return res.status(400).json({ error: 'El tope tiene que ser un monto entre 0 y $100.000.000 (0 = sin tope).' });
+    if (!Number.isFinite(excessPct) || excessPct < 0 || excessPct > pct) return res.status(400).json({ error: 'El % sobre el excedente tiene que estar entre 0 y el % del bono.' });
+    if (!Number.isFinite(maxBalanceArs) || maxBalanceArs < 0 || maxBalanceArs > 100000000) return res.status(400).json({ error: 'El saldo máximo tiene que ser un monto ≥ 0 (0 = no mirar el saldo).' });
+    const enabled = b.enabled === true;
+    const untilDate = String(b.untilDate || '').trim();
+    const untilMs = _generalBonusUntilMs(untilDate);
+    if (enabled && !untilMs) return res.status(400).json({ error: 'Poné hasta qué día vale el bono (obligatorio para activarlo).' });
+    if (enabled && untilMs <= Date.now()) return res.status(400).json({ error: 'Esa fecha ya pasó: elegí hoy o un día futuro.' });
+    if (enabled && untilMs > Date.now() + 92 * 24 * 3600 * 1000) return res.status(400).json({ error: 'La fecha de fin no puede ser a más de 3 meses.' });
+    let rolloverX = null;
+    if (b.rolloverX !== null && b.rolloverX !== undefined && String(b.rolloverX).trim() !== '') {
+      rolloverX = Math.round(Number(b.rolloverX));
+      if (!Number.isFinite(rolloverX) || rolloverX < 0 || rolloverX > 50) return res.status(400).json({ error: 'El rollover tiene que estar entre 0 y 50 (vacío = el general).' });
+      try {
+        const cfg = await girox.getPlatformConfig();
+        const allowed = (cfg && cfg.success && cfg.config && cfg.config.bonus && Array.isArray(cfg.config.bonus.multipliers)) ? cfg.config.bonus.multipliers.map(Number) : null;
+        if (!allowed || !allowed.length) return res.status(400).json({ error: 'No se pudo consultar a la plataforma qué rollover permite. Probá de nuevo en un momento o dejá el rollover vacío (usa el general).' });
+        if (!allowed.includes(rolloverX)) return res.status(400).json({ error: `Rollover x${rolloverX} no permitido por la plataforma. Permitidos: ${allowed.join(', ')}.` });
+      } catch (_) { return res.status(400).json({ error: 'No se pudo consultar a la plataforma qué rollover permite. Probá de nuevo en un momento o dejá el rollover vacío (usa el general).' }); }
+    }
+    await Config.set('generalDepositBonus', { enabled, pct, capArs, excessPct, untilDate: untilMs ? untilDate : null, rolloverX, maxBalanceArs }, req.user.username);
+    logger.info(`[bono-general] ${enabled ? 'ON' : 'OFF'} · ${pct}% hasta $${capArs} + ${excessPct}% del resto · hasta ${untilDate || '-'} · rollover ${rolloverX == null ? 'general' : 'x' + rolloverX} · saldo máx ${maxBalanceArs > 0 ? '$' + maxBalanceArs : 'no se mira'} (por ${req.user.username})`);
+    const c = await getGeneralDepositBonusConfig();
+    res.json({ success: true, ..._generalBonusPublic(c) });
+  } catch (e) { logger.error(`[bono-general] guardar: ${e.message}`); res.status(500).json({ error: 'Error del servidor' }); }
 });
 
 // POST config (solo admin general).

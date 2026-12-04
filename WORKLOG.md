@@ -4,7 +4,57 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-11-25**
+> **Última actualización: 2026-12-04**
+
+## Sesión 2026-12-04
+
+### 359. 🎉 Bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" — admin-sw v91
+**Réplica de BUFFALOGIROX #267, #268, #270 y #270b** (allá: pedido del owner 2026-11-27 "dar un 20% en todas las cargas hasta el 30
+sin cargarlo a mano; si tiene varios bonos, el mayor; tope por carga y % para el resto; rollover configurable"; #268 sin bono si ya
+tiene saldo; #270/#270b correcciones de dos auditorías). Se portó a mano: este repo no tiene `_pendingBonusFor`; los bonos
+automáticos de la carga se RESERVAN uno solo por prioridad (ruleta bienvenida → diaria → 1ª carga → historia → lote) antes de cargar.
+
+**Qué se hizo**
+- `Config['generalDepositBonus'] = { enabled, pct, capArs, excessPct, untilDate, rolloverX, maxBalanceArs }` (`getGeneralDepositBonusConfig`).
+  Default APAGADO; para activarlo la fecha de fin es obligatoria (vale hasta las 23:59:59 ART de ese día, máximo ~3 meses) y se apaga sola.
+  Card "🎉 Bono general de carga" en COMANDOS (debajo de 1ª carga); `GET/POST /api/admin/general-deposit-bonus` (POST solo admin general).
+- `_generalBonusFor(user, monto, competing)` (nueva, no reserva nada): monto = % hasta el tope + % del resto; ajustado a
+  `bonus.fixed_min/fixed_max` de 1girox (debajo del mínimo ⇒ sin general; arriba ⇒ recorte, porque fuera de rango 1girox rechaza la
+  carga ENTERA); solo si gana mira el saldo (tope 3 s; saldo ≥ `maxBalanceArs` ⇒ sin general; sin respuesta ⇒ CON bono + nota) y valida
+  el rollover propio contra `bonus.multipliers` (no permitido ⇒ el de siempre).
+- **Carga manual** (`/api/admin/deposit`): compite contra el bonus que tipeó el cajero o, si no tipeó, contra el automático reservado
+  (o un lote vigente no reservado, `_peekAutoPromoAmount`). Si gana: se revierten las reservas (ruleta / 1ª carga / historia / lote quedan
+  para otra carga) y la carga va solo con el general; no se marca usada la ruleta del "bonus manual", ni la PromoBonus, ni el fueguito.
+  Un bonus del cajero mayor o igual NO se pisa.
+- **Carga automática** (`hgcashAutoCarga`, hgcash y Finpro): igual; multicuenta por banco (#259) ⇒ sin general.
+- Rollover propio ⇒ `bonusMultiplier` + `ignoreGlobalRollover:true`; el mensaje al cliente y el cartel de la PWA informan ESE rollover
+  (`applyRolloverVars(text, { rolloverX })`). Bonificación propia `general_deposit_bonus` + nota interna que dice a qué bono reemplazó;
+  notas de "sin bono por saldo", "sin revisar el saldo" y "fuera de los límites de bono".
+- **Duplicado en la carga automática (#270/#270b):** si 1girox devuelve `duplicate` (reintento de una transferencia que ya había entrado)
+  y informa el MISMO bono que el calculado ⇒ camino normal. Si informa otro o no lo informa ⇒ la carga queda con el bono informado (o $0),
+  se REVIERTEN las reservas de este intento (no se consume nada) y queda nota "revisá en la plataforma". Vale para TODOS los bonos
+  automáticos, no solo el general (antes este repo daba por aplicado lo calculado en el reintento).
+- `charged = true` en `hgcashAutoCarga` se marca apenas 1girox confirma la carga (antes, después de actualizar BankMovement/Comprobante:
+  un error de Mongo ahí borraba el candado y reintentaba). Costo: con ese error el movimiento queda en `claiming` (revisarlo a mano).
+
+**Diferencias con el origen**
+- Allá el general competía contra la SUMA de pendientes en `_pendingBonusFor`; acá contra el ÚNICO bono automático que la cadena reservó
+  (o el del cajero), y gana liberando la reserva. El lote vigente se compara siempre que no esté reservado (allá solo sin pendientes).
+- Allá se cortaba con el flag por cliente "🚫 sin bonos automáticos" (#243): acá NO existe ese flag. Los flags globales
+  (`INACTIVIDAD_DISABLED`, `BONUS_STRATEGY_DISABLED`, `CHARGE_BONUSES_DISABLED`) son de otros motores, no de la carga.
+- El general admite hasta 200% (como el origen): NO le aplica el "tope 30% en lo automático" — es una config explícita del owner.
+- `/api/movements/deposit` (depósito "self-service" del staff con su propio usuario) no lleva bonos y no se tocó.
+
+**Validación:** `node --check` (server.js, admin.js, admin-sw.js), `check-tdz` OK, chequeo de funciones duplicadas VACÍO (server.js y
+admin.js), `scripts/test-general-bonus.js` nuevo (56 casos: fecha, monto, config, "va el mayor", límites de bono, rollover, saldo con
+timeout, y cableado manual / automático / duplicado) y los otros 7 `scripts/test-*.js` OK.
+**NO probado:** contra 1girox real, ni el panel en un navegador, ni el server levantado (no hay node_modules). No se sabe si
+`wagering.bonus` viene en una respuesta `duplicate` ni el nombre exacto del campo del monto (se aceptan `amount` y `bonus_amount`): si no
+viene, todo duplicado con bono va por el camino "dudoso" (nada se consume + nota). Las reversiones cuando gana el general reusan las de
+"la carga falló" (ya en producción), pero el orden reservar → liberar → cargar no se ejecutó nunca. Sin auditoría independiente propia
+en este repo (el origen pasó dos).
+**Sin corregir (como el origen):** dos transferencias simultáneas del mismo cliente leen el mismo saldo previo; no hay red de "reintentar
+sin bono" si igual llega un `bonus_out_of_range`; si el general le gana al bono de 1ª carga, ese se pierde.
 
 ## Sesión 2026-11-25
 
