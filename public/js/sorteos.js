@@ -61,7 +61,7 @@
     function paintEntry() {
         const o = ordered(); const on = o.length > 0;
         try { document.documentElement.classList.toggle('srt-on', on); } catch (_) {} // #271b: el botón del chat sólo con la función prendida
-        const btn = _el('menuSorteosBtn'); if (btn) btn.style.display = on ? '' : 'none';
+        const btn = _el('menuSorteosBtn'); if (btn) { if (on) btn.style.removeProperty('display'); else btn.style.setProperty('display', 'none', 'important'); } // #360d: el CSS del menú (display:flex !important) pisaba el display:none y el botón se veía con la función apagada
         document.querySelectorAll('[data-srt-cards]').forEach((box) => {
             // #360b: dentro del asistente del casino la tarjeta va en un globo (`[data-srt-wrap]`) que se esconde entero si no hay sorteos.
             try { const w = box.closest ? box.closest('[data-srt-wrap]') : null; if (w) w.style.display = on ? '' : 'none'; } catch (_) {}

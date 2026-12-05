@@ -10,6 +10,8 @@
 
 ### 360b. 🏆 Sorteos: correcciones de la auditoría de la réplica (por encima del casino, "hacé una carga", multicuenta por banco en hgcash) — SW v208
 Un auditor independiente revisó el #360. El server y el camino de la plata estaban bien; encontró esto (todo verificado contra el código antes de tocar):
+- **#360d bis (prueba real):** el titular PROPIO de la casa se reconoce aunque el banco lo informe con otra puntuación o espacios ("S.A." vs "SA"): `_holderCompactEq`. Antes, clientes con una transferencia cuyo origen era nuestra cuenta podían quedar excluidos del sorteo como "multicuenta por banco".
+- **#360d (hallado por la prueba real con navegador en PAUTANUEVA):** con Sorteos APAGADO el botón "🏆 Sorteos" del menú ☰ se veía igual: la regla del menú `.main-menu .menu-item { display:flex !important }` pisaba el `display:none` en línea. Ahora el botón nace con `display:none !important` y `sorteos.js` lo muestra / esconde con `setProperty(..., 'important')`. SW v209.
 - **#360c (hallado por la prueba real de punta a punta):** el admin inicial que siembra el arranque en una base NUEVA no podía entrar ("Credenciales inválidas"): la clave se hasheaba dos veces (`bcrypt.hash` en el arranque + el pre-save del modelo). Ahora va en claro al `create`. No afecta a una base con el admin ya creado.
 
 - **A1 (alto) — la parte de la app quedaba detrás del casino.** Acá el cliente vive en `#casinoOverlay` (z-index 99999). La ventana
