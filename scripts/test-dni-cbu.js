@@ -495,7 +495,7 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
   r = await E.X._dniCbuLearnFromMovement('mv-1', 'u-none');
   let u = E.W.users.find((x) => x.id === 'u-none');
   t('banco: cliente sin DNI + transferencia acreditada con CUIT en rango ⇒ se guarda el DNI (no el CUIT), fuente, fecha y rastro', r.op === 'set' && u.dni === '45111222' && u.dniSource === 'bank' && u.dniAt instanceof Date && u.dniRef === 'mov:mv-1');
-  t('banco: … y pasa a ver el CBU especial, con aviso al cajero SIN el DNI (ni enmascarado: la nota la ven todos los roles del panel) y con cómo cargarlo para el cierre diario', (await E.X._cbuForUser('u-none')).special === true && E.W.notes.length === 1 && /CBU ESPECIAL/.test(E.W.notes[0][2]) && !/\d{3}/.test(E.W.notes[0][2]) && !E.W.notes[0][2].includes('••') && /cartel 🏦/.test(E.W.notes[0][2]) && /origen "otro banco"/.test(E.W.notes[0][2]));
+  t('banco: … y pasa a ver el CBU especial, con aviso al cajero SIN el DNI (ni enmascarado: la nota la ven todos los roles del panel) y con cómo cargarlo (a mano; este repo no tiene selector de origen ni cierre diario)', (await E.X._cbuForUser('u-none')).special === true && E.W.notes.length === 1 && /CBU ESPECIAL/.test(E.W.notes[0][2]) && !/\d{3}/.test(E.W.notes[0][2]) && !E.W.notes[0][2].includes('••') && /cartel 🏦/.test(E.W.notes[0][2]) && /verificá que la plata entró en ESA cuenta y cargá a mano\./.test(E.W.notes[0][2]) && !/otro banco|cierre diario/.test(E.W.notes[0][2]) && !/otro banco|cierre diario/.test(between(srv, '// ===== #242 CBU POR DNI', '// ===== fin #242 CBU POR DNI =====').split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*)/.test(l)).join('\n')) && !/otro banco|cierre diario/.test(between(read('public/adminprivado2026/admin.js'), '// ====== #242 CBU por DNI', '// ====== fin #242 CBU por DNI ======')) && /verificá que la plata entró en ESA cuenta y cargá a mano </.test(read('public/adminprivado2026/admin.js')));
   t('banco: el DNI nunca va en claro al log', E.W.logs.length > 0 && !E.W.logs.some((l) => /45111222/.test(l)));
   E.W.movs.push(mvIn({ movementId: 'mv-2', fromCUIT: mkCuit('27', 33444555) }));
   r = await E.X._dniCbuLearnFromMovement('mv-2', 'u-none'); u = E.W.users.find((x) => x.id === 'u-none');
@@ -662,6 +662,22 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
   t('lista: distintivo solo a quien ve el especial, sin mandar el DNI', lst.find((x) => x.id === 'u-in').cbuSpecial === 'dni' && lst.find((x) => x.id === 'u-forced').cbuSpecial === 'manual' && !('cbuSpecial' in lst.find((x) => x.id === 'u-out')) && !('cbuSpecial' in lst.find((x) => x.id === 'u-staff')) && !JSON.stringify(lst).includes('45000000'));
   const lst2 = E.W.users.map((x) => ({ id: x.id, role: x.role })); await E.X._dniCbuDecorateUsers({ user: as('comunidad') }, lst2); await E.X._dniCbuDecorateUsers({ user: as('publisher_admin') }, lst2);
   t('lista: comunidad y publicistas no reciben el distintivo', !JSON.stringify(lst2).includes('cbuSpecial'));
+  // por ROL, por el camino de la ruta: el distintivo lo pone SOLO `_dniCbuDecorateUsers` (nadie más escribe `cbuSpecial`)
+  {
+    const decoFor = async (role, src) => { const Zd = base(src ? { src } : {}); const l = Zd.W.users.map((x) => ({ id: x.id, username: x.username, role: x.role })); await Zd.X._dniCbuDecorateUsers(role === undefined ? {} : { user: role === null ? {} : as(role) }, l); return l; };
+    const decoBattery = async (src) => { const out = [];
+      for (const role of ['admin', 'depositor', 'withdrawer']) { const l = await decoFor(role, src); out.push(l.find((x) => x.id === 'u-in').cbuSpecial === 'dni' && l.find((x) => x.id === 'u-forced').cbuSpecial === 'manual' && l.filter((x) => 'cbuSpecial' in x).every((x) => x.role === 'user' && (x.cbuSpecial === 'dni' || x.cbuSpecial === 'manual')) && !('cbuSpecial' in l.find((x) => x.id === 'u-out')) && !('cbuSpecial' in l.find((x) => x.id === 'u-none')) && !('cbuSpecial' in l.find((x) => x.id === 'u-staff'))); }
+      for (const role of ['comunidad', 'publisher_admin', 'user', 'rol_nuevo', '', null, undefined]) { const l = await decoFor(role, src); out.push(!JSON.stringify(l).includes('cbuSpecial')); }
+      return out; };
+    const db0 = await decoBattery();
+    t('lista por ROL: admin / depositor / withdrawer reciben el distintivo SOLO en los clientes que ven el especial; comunidad, publicistas, cliente, un rol nuevo o sin sesión no lo reciben en nadie [' + db0.map((x) => (x ? 1 : 0)).join('') + ']', db0.length === 10 && db0.every(Boolean));
+    const dfails = async (a2, b2) => { try { return (await decoBattery(mut(block, a2, b2))).some((x) => !x); } catch (_) { return true; } };
+    t('mutación: el distintivo para TODOS los usuarios de la lista (sin decidir por cliente) → se nota', await dfails('for (const u of users) { const w = by.get(u.id); if (w) u.cbuSpecial = w; }', "for (const u of users) { u.cbuSpecial = 'dni'; }"));
+    t('mutación: el distintivo para todos los ROLES del panel (sin `canView`) → se nota', await dfails('|| !req || !req.user || !dniCbu.canView(req.user.role)) return;', '|| !req || !req.user) return;'));
+    t('mutación: el distintivo también al staff de la lista → se nota', await dfails("users.filter((u) => u && u.role === 'user' && typeof u.id === 'string')", "users.filter((u) => u && typeof u.id === 'string')"));
+    const usersRoute = between(srv, "app.get('/api/admin/users',", '\n});');
+    t('lista: la ruta de usuarios pone el distintivo SOLO con `_dniCbuDecorateUsers(req, users)` (una llamada, con `await`, antes de responder) y nadie más escribe `cbuSpecial` en el server', (usersRoute.match(/_dniCbuDecorateUsers\(/g) || []).length === 1 && /await _dniCbuDecorateUsers\(req, users\);/.test(usersRoute) && usersRoute.indexOf('await _dniCbuDecorateUsers(req, users);') < usersRoute.lastIndexOf('res.json(') && !/cbuSpecial/.test(usersRoute) && (srv.match(/cbuSpecial/g) || []).length === 1 && (srv.match(/_dniCbuDecorateUsers\(/g) || []).length === 2);
+  }
   // recorrida
   E = base({ movs: [
     mvIn({ movementId: 'b1', matchedUserId: 'u-none', createdAt: new Date('2026-11-01T10:00:00Z') }),
@@ -707,6 +723,18 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     t('H1.2: los documentos propios del banco van con memoria (una sola pasada de 2 consultas)', Z.W.aggs === 2);
     Z = h1({ aggDown: true }); const oa = await Z.X._dniCbuOwnAuto();
     t('H1.2: si esa consulta falla no rompe nada (queda lo anterior y se anota)', Array.isArray(oa.docs) && oa.docs.length === 0 && Z.W.logs.some((l) => /documentos propios del banco/.test(l)));
+    // defensa `autoOk`: mientras NO se pudieron leer los documentos propios del banco, del comprobante no se aprende (ante la duda, sin DNI)
+    {
+      const okComp = Object.assign(payoutComp('OTRO NOMBRE'), { originCbu: null, destCbu: CBU_ALL });
+      const runAO = async (o) => { const Zq = h1(o); const cq = await Zq.X._dniCbuActive(); const rq = await Zq.X._dniCbuLearnFromComprobante(cq, okComp, docsP); return { r: rq, dni: Zq.W.users.find((x) => x.id === 'u-none').dni || null, writes: Zq.W.writes.length, notes: Zq.W.notes.length, logs: Zq.W.logs }; };
+      const ao = await runAO({ aggDown: true }), aoOk = await runAO({});
+      t('autoOk: documentos propios del banco TODAVÍA NO LEÍDOS ⇒ el comprobante no enseña (`skip:own_unknown`), sin escribir ni avisar y sin el documento en el log', !!ao.r && ao.r.op === 'none' && ao.r.skip === 'own_unknown' && ao.dni === null && ao.writes === 0 && ao.notes === 0 && !ao.logs.some((l) => /45700800/.test(l)));
+      t('autoOk (control): el MISMO comprobante, con esa lista leída, sí enseña (lo que frena es la defensa)', aoOk.dni === '45700800' && !(aoOk.r && aoOk.r.skip));
+      const aoMut = await runAO({ aggDown: true, src: mut(block, 'if (!own.autoOk) {', 'if (false) {') });
+      t('mutación: sin la defensa `autoOk` (`if (!own.autoOk)` → `if (false)`) → se nota', aoMut.dni === '45700800');
+      const aoMut2 = await runAO({ aggDown: true, src: mut(block, 'autoOk: auto.ok === true };', 'autoOk: true };') });
+      t('mutación: dando por leída una lista que falló (`autoOk: true`) → se nota', aoMut2.dni === '45700800');
+    }
     // comprobante entre terceros y con destino ilegible, por el camino del server
     for (const [nm, c] of [['entre terceros', { originCbu: CLI, destCbu: mkCbu('0110000', '3300000099999'), destHolder: 'UN TERCERO' }], ['destino ilegible', { originCbu: CLI, destCbu: null }], ['origen = nuestra cuenta especial', { originCbu: CBU_SP, destCbu: CBU_ALL }]]) {
       Z = h1(); cf = await Z.X._dniCbuActive();
@@ -878,6 +906,85 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     aiMode = 'broken'; const e9 = await AI.analyzeComprobante(img, { payerDoc: true }), e9b = await AI.analyzeComprobante(img);
     t('IA: si la respuesta no se pudo leer, con documentos pedidos NO se devuelve el texto crudo (podría traer un documento); sin pedirlos, como siempre', e9.ok === false && e9.rawText === null && e9b.ok === false && /no es json/.test(e9b.rawText));
     aiMode = null;
+    // ---- #242c: pedir documentos nunca puede dejar en error un comprobante que sin la función se leía ----
+    {
+      const aiSrc0 = read('src/services/comprobanteAiService.js');
+      const loadAI = (src, warns, getText) => { const mm = { exports: {} }; const ps = []; const ax = { post: async (url, b) => { ps.push(b); return { data: { stop_reason: 'end_turn', model: 'm', content: [{ type: 'text', text: getText(b) }] } }; } };
+        new Function('module', 'exports', 'require', src)(mm, mm.exports, (id) => (id === 'axios' ? ax : (id.endsWith('logger') ? { info() {}, warn(x) { warns.push(String(x)); }, error() {}, debug() {} } : require(id.startsWith('.') ? path.join(path.dirname(aiPath), id) : id)))); // eslint-disable-line no-new-func
+        return { AI: mm.exports, ps }; };
+      const HOLD = 'A "} B {{ C';
+      const O1 = { es_comprobante: true, confianza: 0.9, numero_operacion: '777', codigo_coelsa: null, monto: 1000, titular_origen: HOLD, cbu_origen: null, titular_destino: 'NUESTRA SALA SA', cbu_destino: CBU_SP, banco: 'X', fecha: '01/12/2026', documento_origen: fmtCuit(c20), documento_destino: null };
+      const O2 = { es_comprobante: false, confianza: 0.1, numero_operacion: '999', monto: 5, titular_origen: 'OTRO', documento_origen: fmtCuit(c27), documento_destino: fmtCuit(e30) };
+      const F = '```';
+      const SHAPES = {
+        dos: JSON.stringify(O1) + '\n' + JSON.stringify(O2),
+        dosPegados: JSON.stringify(O1) + JSON.stringify(O2),
+        frase: JSON.stringify(O1) + '\nListo, esos son los datos {fin}.',
+        fence: F + 'json\n' + JSON.stringify(O1, null, 1) + '\n' + F,
+        dosFences: F + 'json\n' + JSON.stringify(O1) + '\n' + F + '\n' + F + 'json\n' + JSON.stringify(O2) + '\n' + F,
+        fraseAntes: 'Acá va {no es json} el resultado: ' + JSON.stringify(O1) + ' y {otra cosa}',
+        notaAntes: JSON.stringify({ nota: 'documentos aparte', documento_origen: fmtCuit(c27) }) + '\n' + JSON.stringify(O1) // un objeto suelto que NO es la lectura: vale el que trae `es_comprobante`
+      };
+      const good = (r) => !!(r && r.ok === true && r.amount === 1000 && r.operationNumber === '777' && r.originHolder === HOLD && r.destCbu === CBU_SP && r.isComprobante === true && r.payerDocs && r.payerDocs.originDoc === fmtCuit(c20) && r.payerDocs.destDoc === null && !/documento_|12345678/.test(r.rawText) && /numero_operacion/.test(r.rawText));
+      const aiBattery = async (src) => {
+        const warns = []; let shape = 'dos';
+        const { AI: A2, ps } = loadAI(src, warns, () => SHAPES[shape] || shape);
+        const out = [];
+        for (const k of Object.keys(SHAPES)) { shape = k; out.push(good(await A2.analyzeComprobante(img, { payerDoc: true }))); }
+        // apagado (sin pedir documentos): el camino de siempre NO cambia — lo que antes no se leía sigue sin leerse, igual que antes
+        shape = 'dos'; const off2 = await A2.analyzeComprobante(img); out.push(off2.ok === false && off2.rawText === SHAPES.dos && !('payerDocs' in off2));
+        shape = 'fence'; const offF = await A2.analyzeComprobante(img); out.push(offF.ok === true && offF.amount === 1000 && !('payerDocs' in offF) && offF.rawText === SHAPES.fence);
+        // sin ningún objeto completo: error como siempre, y sin devolver el texto crudo
+        shape = '{"es_comprobante": true, "monto": 1000'; const cut = await A2.analyzeComprobante(img, { payerDoc: true }); out.push(cut.ok === false && cut.rawText === null);
+        shape = '[1, 2, 3] {"a": '; const arr = await A2.analyzeComprobante(img, { payerDoc: true }); out.push(arr.ok === false);
+        out.push(ps.length === Object.keys(SHAPES).length + 4 && warns.every((w) => !/12345678/.test(w)));
+        out.push(A2._docsRequest.firstObject('x {"a":{"b":"}"}} {"c":1}').a.b === '}' && A2._docsRequest.firstObject('{"a":"\\\\"} {"c":1}').a === '\\' && A2._docsRequest.firstObject('sin llaves') === null && A2._docsRequest.firstObject(null) === null && A2._docsRequest.firstObject('{"a":1') === null);
+        return out;
+      };
+      const ab = await aiBattery(aiSrc0);
+      t('IA (#242c): con documentos pedidos, dos objetos / objeto + frase con llaves / ' + F + 'json / llaves y comillas dentro de un texto ⇒ se lee el PRIMER objeto y el comprobante sigue; apagado no cambia [' + ab.map((x) => (x ? 1 : 0)).join('') + ']', ab.length === 13 && ab.every(Boolean));
+      const afails = async (a, b) => { try { return (await aiBattery(mut(aiSrc0, a, b))).some((x) => !x); } catch (_) { return true; } };
+      t('mutación (IA): sin el rescate del primer objeto → se nota', await afails('if (!parsed && wantDocs) parsed = _firstJsonObject(raw);', ''));
+      t('mutación (IA): con el rescate TAMBIÉN en el camino apagado → se nota (el camino de siempre no cambia)', await afails('if (!parsed && wantDocs) parsed = _firstJsonObject(raw);', 'if (!parsed) parsed = _firstJsonObject(raw);'));
+      t('mutación (IA): contando llaves dentro de un texto → se nota', await afails('      if (inStr) {', '      if (false) {'));
+      t('mutación (IA): sin respetar los escapes → se nota', await afails("else if (ch === '\\\\') esc = true;", ''));
+      t('mutación (IA): tomando el ÚLTIMO objeto en vez del primero → se nota', await afails("if (Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;\n        if (!first) first = o;", 'first = o;'));
+      t('mutación (IA): sin preferir el objeto que es la LECTURA (`es_comprobante`) → se nota', await afails("if (Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;", ''));
+      // #242d: lo que se GUARDA con el comprobante (`rawText`) nunca trae un documento, venga como venga la respuesta
+      const rawBattery = async (src) => {
+        let shape = ''; const { AI: A3 } = loadAI(src, [], () => shape); const out = [];
+        const leak = (r) => r.rawText != null && (/documento_/.test(r.rawText) || r.rawText.includes(String(c20).slice(2, 10)) || r.rawText.includes(String(c27).slice(2, 10)) || r.rawText.includes(String(e30).slice(2, 10)));
+        const run = async (txt) => { shape = txt; return A3.analyzeComprobante(img, { payerDoc: true }); };
+        const rl = await run(JSON.stringify([O1])); out.push(rl.rawText === null && !leak(rl));                                   // lista
+        const rw = await run(JSON.stringify({ comprobante: O1 })); out.push(rw.rawText === null && !leak(rw));                    // envuelto
+        const rn = await run(JSON.stringify(Object.assign({}, O1, { documento_origen: null, extra: { documento_origen: fmtCuit(c20) } }))); out.push(rn.ok === true && rn.amount === 1000 && rn.rawText === null && !leak(rn)); // anidado
+        const rn2 = await run(JSON.stringify(Object.assign({}, O1, { titular_origen: { nombre: 'X', documento: fmtCuit(c20) } }))); out.push(rn2.rawText === null && !leak(rn2)); // anidado dentro de una clave conocida
+        const rx = await run(JSON.stringify(Object.assign({}, O1, { cuit_ordenante: fmtCuit(c20), dni: String(c20).slice(2, 10) }))); out.push(rx.ok === true && !leak(rx) && /numero_operacion/.test(rx.rawText) && JSON.stringify(Object.keys(JSON.parse(rx.rawText)).sort()) === JSON.stringify(Object.keys(O1).filter((k) => !/^documento_/.test(k)).sort())); // clave inventada: no pasa la lista blanca
+        const rr = await run(JSON.stringify(O1) + '\n' + JSON.stringify(O2)); out.push(rr.ok === true && !leak(rr) && /"numero_operacion":"777"/.test(rr.rawText) && !/999/.test(rr.rawText)); // rescate: tampoco el texto crudo
+        const rs = await run(JSON.stringify(O1)); out.push(rs.ok === true && !leak(rs) && JSON.parse(rs.rawText).monto === 1000 && JSON.parse(rs.rawText).titular_origen === HOLD && JSON.parse(rs.rawText).es_comprobante === true); // lo normal: las claves de siempre quedan
+        shape = JSON.stringify([O1]); const offL = await A3.analyzeComprobante(img); out.push(offL.rawText === shape); // apagado: como siempre (el texto crudo)
+        out.push(A3._docsRequest.safeRaw(null) === null && A3._docsRequest.safeRaw('x') === null && A3._docsRequest.safeRaw([]) === null && A3._docsRequest.safeRaw({ monto: 1, otra: 2 }) === '{"monto":1}');
+        return out;
+      };
+      const rb = await rawBattery(aiSrc0);
+      t('IA (#242d): con documentos pedidos, `rawText` se arma SOLO con las claves de siempre y valores sueltos; lista / objeto envuelto / anidado ⇒ null; nunca el texto crudo (tampoco el del rescate) [' + rb.map((x) => (x ? 1 : 0)).join('') + ']', rb.length === 9 && rb.every(Boolean));
+      const rfails = async (a, b) => { try { return (await rawBattery(mut(aiSrc0, a, b))).some((x) => !x); } catch (_) { return true; } };
+      t('mutación (IA): guardando lo parseado sin la lista blanca (borrando solo el primer nivel) → se nota', await rfails('rawOut = _safeRawText(parsed);', 'const clean = Object.assign({}, parsed); delete clean.documento_origen; delete clean.documento_destino; rawOut = JSON.stringify(clean);'));
+      t('mutación (IA): guardando el texto crudo → se nota', await rfails('rawOut = _safeRawText(parsed);', ''));
+      t('mutación (IA): sin frenar por objetos anidados → se nota', await rfails("for (const k of Object.keys(parsed)) { if (parsed[k] !== null && typeof parsed[k] === 'object') return null; }", ''));
+      t('mutación (IA): sin lista blanca (todas las claves) → se nota', await rfails('for (const k of _RAW_KEYS) {', 'for (const k of Object.keys(parsed).filter((q) => !/^documento_/.test(q))) {'));
+      // ancla faltante: no tira al arrancar, pide lo de siempre y avisa UNA vez
+      const B = AI._docsRequest;
+      t('IA (#242c): el pedido con documentos es UN pedido coherente (campos en la lista de datos, claves en la lista final, nada después de la lista de claves)', B.build(B.PROMPT) === B.PROMPT_DOCS && B.PROMPT_DOCS.indexOf('- documento_origen:') < B.PROMPT_DOCS.indexOf('Respondé ÚNICAMENTE') && B.PROMPT_DOCS.indexOf('- documento_destino:') < B.PROMPT_DOCS.indexOf('Respondé ÚNICAMENTE') && B.PROMPT_DOCS.endsWith('"documento_origen": string|null, "documento_destino": string|null}') && !/adem[aá]s/i.test(B.PROMPT_DOCS.slice(B.PROMPT_DOCS.indexOf('Respondé ÚNICAMENTE'))) && (B.PROMPT_DOCS.match(/documento_origen/g) || []).length === 2 && (B.PROMPT_DOCS.match(/documento_destino/g) || []).length === 2);
+      t('IA (#242c): armado por anclas — si falta un ancla (o está dos veces) no hay pedido a medias', B.build('otro texto cualquiera') === null && B.build(B.PROMPT.replace('- fecha: fecha y hora', '- FECHA: fecha y hora')) === null && B.build(B.PROMPT.replace('"fecha": string|null}', '"fecha": string}')) === null && B.build(B.PROMPT + B.PROMPT) === null && B.build(null) === null);
+      for (const [nm, a, b] of [['de la lista de datos', "const _PROMPT_FIELDS_END = '- fecha:", "const _PROMPT_FIELDS_END = '- fecha (cambió):"], ['de la lista de claves', "const _PROMPT_KEYS_END = ' \"banco\"", "const _PROMPT_KEYS_END = ' \"banco_x\""]]) {
+        const warns = []; let L = null, threw = false;
+        try { L = loadAI(mut(aiSrc0, a, b), warns, (bd) => JSON.stringify(/documento_origen/.test(bd.messages[0].content[1].text) ? O1 : Object.assign({}, O1, { documento_origen: undefined, documento_destino: undefined }))); } catch (_) { threw = true; }
+        const r1 = L ? await L.AI.analyzeComprobante(img, { payerDoc: true }) : null, r2 = L ? await L.AI.analyzeComprobante(img, { payerDoc: true }) : null, r3 = L ? await L.AI.analyzeComprobante(img) : null;
+        t('IA (#242c): ancla ' + nm + ' faltante ⇒ NO tira al arrancar, pide lo de siempre (sin documentos), el comprobante se lee igual y avisa UNA sola vez', !threw && L.AI._docsRequest.PROMPT_DOCS === null && r1.ok === true && r1.amount === 1000 && !('payerDocs' in r1) && r2.ok === true && JSON.stringify(L.ps[0]) === JSON.stringify(L.ps[2]) && L.ps[0].messages[0].content[1].text === L.AI._docsRequest.PROMPT && JSON.stringify(r1) === JSON.stringify(r3) && warns.filter((w) => /sin documentos|SIN documentos/.test(w)).length === 1);
+      }
+      t('mutación (IA): si con un ancla faltante se arma igual (pedido a medias) → se nota', (() => { try { const L = loadAI(mut(mut(aiSrc0, "base.split(_PROMPT_FIELDS_END).length !== 2 || base.split(_PROMPT_KEYS_END).length !== 2", 'false'), "const _PROMPT_KEYS_END = ' \"banco\"", "const _PROMPT_KEYS_END = ' \"banco_x\""), [], () => '{}'); return L.AI._docsRequest.PROMPT_DOCS !== null; } catch (_) { return true; } })());
+    }
   }
 
   // =====================================================================================================================

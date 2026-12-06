@@ -6185,7 +6185,7 @@ function _dniCbuBannerHtml(c) {
     const why = c.why === 'manual' ? 'asignado A MANO' : 'su DNI entra en el rango';
     const head = c.special
         ? `<div data-dc-toggle="1" style="padding:10px 14px;background:linear-gradient(90deg,#d2691e 0%,#8a3d00 100%);color:#fff;font-size:13px;border-bottom:1px solid #6e3000;cursor:pointer;user-select:none;">`
-          + `<strong>🏦 CBU ESPECIAL</strong> — ${why}. Este cliente transfiere a la cuenta especial${c.specialLast4 ? ' (…' + escapeHtml(c.specialLast4) + ')' : ''}: buscá la plata AHÍ y cargá a mano con origen &quot;otro banco&quot; <span style="float:right">▸</span></div>`
+          + `<strong>🏦 CBU ESPECIAL</strong> — ${why}. Este cliente transfiere a la cuenta especial${c.specialLast4 ? ' (…' + escapeHtml(c.specialLast4) + ')' : ''}: verificá que la plata entró en ESA cuenta y cargá a mano <span style="float:right">▸</span></div>`
         : `<div data-dc-toggle="1" style="padding:5px 14px;background:rgba(255,255,255,.04);color:#9ab;font-size:11.5px;border-bottom:1px solid rgba(255,255,255,.06);cursor:pointer;user-select:none;">`
           + `🏦 CBU de todos${c.mode === 'normal' ? ' (asignado a mano)' : ''} · DNI ${c.dni ? escapeHtml(_dniFmt(c.dni)) : 'todavía no identificado'} <span style="float:right">▸</span></div>`;
     const rows = [];

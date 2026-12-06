@@ -1774,7 +1774,11 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
   (con `special_cbu` si va a la especial) → `_dniCbuAfterComprobante(...)` SIN await (notas + DNI) → si es especial,
   `_reopenChatForManualCharge` (propio de este repo: el chat va a ABIERTOS) y corta; si no, matcheo del banco como siempre.
 - **IA de comprobantes (propio de este repo):** el pedido es UN texto. `PROMPT` no cambia; con `opts.payerDoc` se manda `PROMPT_DOCS`
-  (mismo texto + `documento_origen` / `documento_destino`). Los documentos vuelven en `payerDocs` y no quedan en `rawText`.
+  (mismo texto + `documento_origen` / `documento_destino` en la lista de datos y en la de claves; `_buildPromptDocs` lo arma por dos
+  anclas y devuelve `null` si falta una ⇒ se pide lo de siempre, con un aviso por log, sin tirar al arrancar). Los documentos vuelven
+  en `payerDocs`. Con documentos pedidos: si `parseJsonLoose` no pudo, `_firstJsonObject` lee el primer objeto balanceado (el que trae
+  `es_comprobante`); y `rawText` sale de `_safeRawText` (solo las claves de siempre con valores sueltos; lista / envuelto / anidado ⇒
+  `null`; nunca el texto crudo). El camino sin documentos no cambia.
 - **Finpro — marca:** `_finproIngestIncoming` guarda `fromCUITSource` si el aviso trae `fromCuitSource:'coelsa'` (solo lo pone el webhook
   tras `lookupPayerCached`, con la llave prendida). Un aviso posterior que cambia `fromCUIT` pone su marca o la quita en la misma escritura.
 - **Rutas (`/api/admin/dni-cbu/*`, 404 `FEATURE_OFF` con la llave apagada):** `GET|POST config` (admin), `GET user/:userId` (admin, depositor,
@@ -1794,4 +1798,9 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
   `pending`) no lo toman; el banner "comprobante pendiente" del panel SÍ lo muestra (se acepta y se carga a mano).
 - El DNI no va en claro a logs, notas, webhooks, exports ni respuestas a la app. Nunca escribir `dni: null` (usar `$unset`).
 - Límite: el DNI "por el banco" es el de quien pagó (ver WORKLOG #361, límites conocidos).
+- Límite: un comprobante `special_cbu` sin resolver puede salir de ABIERTOS si el chat se cierra (carga automática posterior o cierre
+  a mano) y el barrido no lo reabre (igual que `needs_review` en `main`); el banner del chat lo muestra 48 h.
+- IA: pedir documentos nunca puede dejar en error un comprobante que apagado se leía, y un documento nunca queda en `rawText`: no
+  volver a guardar lo parseado "menos `documento_*`" ni el texto crudo cuando se pidieron documentos (usar `_safeRawText`).
+- En este repo no hay selector de origen ni cierre diario: los textos al cajero dicen solo "cargá a mano".
 - Test: `node scripts/test-dni-cbu.js` (con control de mutación).

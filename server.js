@@ -5769,8 +5769,8 @@ const _DNI_SRC_LABEL = { bank: 'por el banco (CUIT/CUIL de quien transfirió)', 
 // Las notas internas del chat las reciben TODOS los roles del panel (también `comunidad`): por eso NO llevan el DNI, ni
 // enmascarado. El número se ve solo en el cartel "🏦" del chat (roles de `dniCbu.ROLES_VIEW`).
 const _DNI_SEE = 'El número se ve en el cartel 🏦 de este chat.';
-// Cómo se acredita lo que entra a la cuenta especial (y cómo queda bien en el cierre diario #155).
-const _DNI_CBU_HAND = 'Esa cuenta NO tiene carga automática: verificá que la plata entró en ESA cuenta y cargá a mano eligiendo el origen "otro banco" (así el cierre diario no la marca como carga sin transferencia).';
+// Cómo se acredita lo que entra a la cuenta especial (este repo no tiene selector de origen ni cierre diario: solo cargar a mano).
+const _DNI_CBU_HAND = 'Esa cuenta NO tiene carga automática: verificá que la plata entró en ESA cuenta y cargá a mano.';
 
 /**
  * Aplica un DNI ya NORMALIZADO a un usuario respetando la jerarquía (manual > bank > comprobante). Escrituras CONDICIONALES a

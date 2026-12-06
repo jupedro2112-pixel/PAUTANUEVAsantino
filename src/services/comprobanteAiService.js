@@ -99,7 +99,12 @@ const PROMPT = [
 // datos y a la lista de claves del JSON.
 const _PROMPT_FIELDS_END = '- fecha: fecha y hora que figura en el comprobante, tal cual (string).\n';
 const _PROMPT_KEYS_END = ' "banco": string|null, "fecha": string|null}';
-const PROMPT_DOCS = PROMPT
+// #242c: el pedido con documentos se arma sobre dos ANCLAS del pedido de siempre. Si alguien cambia ese texto y un ancla
+// deja de estar, NO se arma un pedido a medias ni se cae el arranque: devuelve null y `analyzeComprobante` pide lo de siempre
+// (sin documentos), avisando una sola vez por log. Pedir documentos nunca puede romper la lectura de un comprobante.
+function _buildPromptDocs(base) {
+  if (typeof base !== 'string' || base.split(_PROMPT_FIELDS_END).length !== 2 || base.split(_PROMPT_KEYS_END).length !== 2) return null;
+  return base
   .replace(_PROMPT_FIELDS_END, _PROMPT_FIELDS_END + [
     '- documento_origen: CUIT, CUIL o DNI de quien ENVÍA el dinero (ordenante / pagador), tal cual está impreso. SOLO si figura',
     '  en el bloque del que envía o con un rótulo que deje claro que es suyo. Si no figura, si hay un solo documento y no queda',
@@ -108,6 +113,54 @@ const PROMPT_DOCS = PROMPT
     '  no figura. Nunca repitas el mismo documento en los dos campos y nunca pongas el CUIT del banco o de la billetera.'
   ].join('\n') + '\n')
   .replace(_PROMPT_KEYS_END, ' "banco": string|null, "fecha": string|null,\n "documento_origen": string|null, "documento_destino": string|null}');
+}
+const PROMPT_DOCS = _buildPromptDocs(PROMPT);
+let _docsDegradedWarned = false;
+
+// #242c: SOLO con documentos pedidos y cuando la lectura de siempre (`parseJsonLoose`) no pudo: el PRIMER objeto JSON
+// balanceado del texto (respeta strings y escapes: una llave dentro de un texto no cuenta). Cubre "dos objetos" y "objeto +
+// una frase con llaves". Pedir documentos nunca puede dejar en error un comprobante que sin la función se leía.
+// Si hay varios objetos sueltos vale el primero que sea la LECTURA (trae `es_comprobante`); los documentos salen solo de ESE
+// objeto (si vinieron en otro aparte no se toman: ante la duda, sin DNI).
+function _firstJsonObject(text) {
+  if (!text || typeof text !== 'string') return null;
+  let first = null, start = -1, depth = 0, inStr = false, esc = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (start === -1) { if (ch === '{') { start = i; depth = 1; inStr = false; esc = false; } continue; }
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) {
+      let o = null;
+      try { o = JSON.parse(text.slice(start, i + 1)); } catch (_) { o = null; }
+      start = -1;
+      if (o && typeof o === 'object' && !Array.isArray(o)) {
+        if (Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;
+        if (!first) first = o;
+      }
+    }
+  }
+  return first;
+}
+
+// #242d: con documentos pedidos, lo que se guarda con el comprobante (`rawText` va a la base) se arma SOLO con las claves de
+// siempre y valores sueltos (texto / número / booleano / null). Si la IA contestó una lista (`[{…}]`), envolvió el objeto
+// (`{"comprobante":{…}}`) o anidó algo, borrar `documento_*` del primer nivel no alcanza: en ese caso NO se guarda texto (null).
+// Nunca el texto crudo, tampoco el del rescate.
+const _RAW_KEYS = ['es_comprobante', 'confianza', 'numero_operacion', 'codigo_coelsa', 'monto', 'titular_origen', 'cbu_origen', 'titular_destino', 'cbu_destino', 'banco', 'fecha'];
+function _safeRawText(parsed) {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+  for (const k of Object.keys(parsed)) { if (parsed[k] !== null && typeof parsed[k] === 'object') return null; }
+  const out = {};
+  for (const k of _RAW_KEYS) { if (Object.prototype.hasOwnProperty.call(parsed, k)) out[k] = parsed[k]; }
+  return JSON.stringify(out);
+}
 
 // Extrae el primer objeto JSON de un texto (tolera fences ```json ... ``` o texto suelto).
 function parseJsonLoose(text) {
@@ -138,7 +191,11 @@ function _normCoelsa(v) {
  *   { ok:false, error } si no se pudo analizar.
  */
 async function analyzeComprobante(content, opts) {
-  const wantDocs = !!(opts && opts.payerDoc === true); // #242
+  let wantDocs = !!(opts && opts.payerDoc === true); // #242
+  if (wantDocs && !PROMPT_DOCS) { // #242c: no se pudo armar el pedido con documentos → el de siempre
+    if (!_docsDegradedWarned) { _docsDegradedWarned = true; logger.warn('[comprobante-ai] #242: no se pudo armar el pedido con documentos (cambió el texto del pedido base); se pide lo de siempre, SIN documentos'); }
+    wantDocs = false;
+  }
   const apiKey = getApiKey();
   if (!apiKey) return { ok: false, error: 'ANTHROPIC_API_KEY no configurada' };
 
@@ -169,7 +226,8 @@ async function analyzeComprobante(content, opts) {
     const blocks = resp.data && resp.data.content;
     const textBlock = Array.isArray(blocks) ? blocks.find(b => b && b.type === 'text') : null;
     const raw = textBlock ? textBlock.text : '';
-    const parsed = parseJsonLoose(raw);
+    let parsed = parseJsonLoose(raw);
+    if (!parsed && wantDocs) parsed = _firstJsonObject(raw); // #242c: solo con documentos pedidos (el camino de siempre no cambia)
     if (!parsed) {
       logger.warn(`[comprobante-ai] respuesta sin JSON parseable: ${wantDocs ? '(no se registra: puede traer documentos)' : String(raw).slice(0, 200)}`);
       // #242: si se pidieron documentos, el texto crudo puede traerlos: no se devuelve (no se guarda un documento con la lectura).
@@ -181,8 +239,7 @@ async function analyzeComprobante(content, opts) {
     if (wantDocs) {
       const _doc = (v) => ((typeof v === 'string' || (typeof v === 'number' && Number.isSafeInteger(v))) ? (String(v).trim() || null) : null); // texto o número entero; una lista, un objeto o un booleano no es un dato confiable
       docs = { originDoc: _doc(parsed.documento_origen), destDoc: _doc(parsed.documento_destino) };
-      const clean = Object.assign({}, parsed); delete clean.documento_origen; delete clean.documento_destino;
-      rawOut = JSON.stringify(clean);
+      rawOut = _safeRawText(parsed); // #242d: lista blanca de claves de siempre; lista / envuelto / anidado ⇒ null
     }
 
     const amountNum = (parsed.monto === null || parsed.monto === undefined)
@@ -214,4 +271,4 @@ async function analyzeComprobante(content, opts) {
   }
 }
 
-module.exports = { _docsRequest: { PROMPT_DOCS, PROMPT }, isEnabled, analyzeComprobante, normCoelsa: _normCoelsa, getModel };
+module.exports = { _docsRequest: { PROMPT_DOCS, PROMPT, build: _buildPromptDocs, firstObject: _firstJsonObject, safeRaw: _safeRawText }, isEnabled, analyzeComprobante, normCoelsa: _normCoelsa, getModel };

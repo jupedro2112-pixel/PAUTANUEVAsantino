@@ -10,7 +10,8 @@
 
 ### 361. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — réplica del #242 de AUTOREEMBOLSOSjygactivo — admin-sw v94
 
-**Estado: en la rama `dni-cbu`, SIN commit (réplica hecha por un subagente; falta la revisión del que la pidió). Apagado de fábrica:
+**Estado: réplica hecha en la rama `dni-cbu` y corregida tras su auditoría (ver "Correcciones de la auditoría" más abajo); el estado
+de git — commit, merge a `main`, despliegue — es el que diga `git log`, este texto no lo sigue. Apagado de fábrica:
 desplegar no cambia nada. No toca `giroxService.js`, sorteos ni ningún motor de plata. PWA sin cambios (sigue v209).**
 
 **Pedido del dueño (2026-12-06):** identificar a cada cliente por su DNI; los que caen en un rango configurable ven un CBU especial
@@ -69,7 +70,8 @@ que Sorteos conserva las `#271`.
    2026-08-26: lo que no se carga solo va a un agente). Sin eso quedaba fuera del matcheo Y del barrido de comprobantes sin carga
    (`_runStaleComprobanteSweep` solo mira `none` / `pending`), o sea sin que nadie lo abra.
 3. **IA de comprobantes:** acá el pedido es UN texto sin esquema de salida. `PROMPT` no se toca; con la función activa se usa
-   `PROMPT_DOCS` (el mismo texto + los dos campos en la lista de datos y en la lista de claves del JSON). Export `_docsRequest: { PROMPT_DOCS, PROMPT }`.
+   `PROMPT_DOCS` (el mismo texto + los dos campos en la lista de datos y en la lista de claves del JSON; armado por
+   `_buildPromptDocs`). Export `_docsRequest: { PROMPT_DOCS, PROMPT, build, firstObject, safeRaw }` (solo para el test).
 4. **Sin IA de auditoría** (`_systemFactsForAi` / `_factsCache` no existen acá): no se agregó la línea de "segunda cuenta" ni el reinicio de esa memoria.
 5. **Sin estado `other_cbu`** (este repo no tiene `_comprobanteForeignCbu`): no era dependencia del bloque; un comprobante a un CBU
    ajeno sigue como siempre.
@@ -80,11 +82,32 @@ el admin general lo corrija; hay alerta al 3er documento distinto repetido); una
 comprobante que no muestra el CBU/alias de destino no enseña; base nueva sin movimientos del banco ⇒ cargar "Documentos NUESTROS" en
 la tarjeta al activar; los comandos escritos a mano con un CBU tipeado son texto fijo; lo que entra a la cuenta especial se carga a
 mano; el webhook de Finpro no se probó de punta a punta (solo regla + parser + `_finproIngestIncoming` con dobles).
+**Límite propio de este repo:** un comprobante `special_cbu` SIN resolver puede salir de ABIERTOS si el chat se cierra (una carga
+automática posterior de ese cliente, o un cierre a mano) y el barrido de comprobantes sin carga no lo reabre (solo mira `none` /
+`pending`) — igual que le pasa a un `needs_review` en `main`. El banner "comprobante pendiente" del chat lo sigue mostrando 48 h.
 
-**Verificación:** `node scripts/test-dni-cbu.js` 308 OK (con control de mutación; 9 verificaciones más que el origen por el punto 1);
+**Correcciones de la auditoría de la réplica (2026-12-06, #361b):**
+- **Texto del cajero:** `_DNI_CBU_HAND` (notas del chat) y el cartel "🏦 CBU ESPECIAL" del panel decían «cargá a mano eligiendo el
+  origen "otro banco" (así el cierre diario no la marca…)»; este repo no tiene selector de origen ni cierre diario. Ahora:
+  «verificá que la plata entró en ESA cuenta y cargá a mano».
+- **IA — pedir documentos nunca deja en error un comprobante que apagado se leía (#242c):** (a) `PROMPT_DOCS` es UN pedido
+  coherente (campos en la lista de datos, claves en la lista final, nada después); se arma por dos anclas con `_buildPromptDocs`,
+  que devuelve `null` si un ancla falta o está repetida: no tira al arrancar, se pide lo de siempre (sin documentos) y avisa UNA
+  vez por log. (b) Con documentos pedidos, si `parseJsonLoose` no pudo (dos objetos, objeto + frase con llaves) se lee el PRIMER
+  objeto JSON balanceado (`_firstJsonObject`: respeta strings y escapes; entre varios, el que trae `es_comprobante`). El camino
+  apagado no cambia.
+- **IA — el documento no queda en `Comprobante.rawText` (#242d):** con documentos pedidos, `rawText` se arma SOLO con las claves de
+  siempre y valores sueltos (`_safeRawText`); si la IA contestó una lista, envolvió el objeto o anidó algo ⇒ `null`. Nunca el texto
+  crudo (tampoco el del rescate). Antes se borraban `documento_*` solo del primer nivel.
+- **Tests nuevos (con mutación):** defensa `autoOk` (`skip:'own_unknown'`), rescate del primer objeto (dos objetos, objeto + frase,
+  ```json, llaves y comillas dentro de un texto, ancla faltante), lista blanca de `rawText` (lista / envuelto / anidado) y el
+  distintivo de la lista de usuarios por ROL. E2E: casos `ai.two` (dos objetos ⇒ carga sola igual que apagada) y `ai.raw`.
+- `admin.js` cambió un texto: NO se subió `admin-sw` (sigue v94: la rama todavía no se desplegó; si v94 ya hubiera salido, subirlo).
+
+**Verificación (tras las correcciones):** `node scripts/test-dni-cbu.js` 334 OK (con control de mutación);
 `check-tdz` OK; sin `function` duplicadas en `server.js` ni `admin.js`; los 12 `scripts/test-*.js` exit 0. E2E local con el server real
 (mongod en memoria, 1girox / IA falsas, 127.0.0.1): llave apagada = 17 salidas idénticas a `main` (incluido el pedido a la IA byte a
-byte) y prendida 31/31.
+byte) y prendida 33/33 (incluye `ai.two` y `ai.raw`).
 
 ## Sesión 2026-12-04
 
