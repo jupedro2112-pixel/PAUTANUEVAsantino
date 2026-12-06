@@ -55,6 +55,7 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - `src/services/giroxService.js` — **cliente ÚNICO de la Partner API** (altas, saldo,
   cargas, retiros, bonos, cambio de clave y login único/SSO).
 - `src/services/giroxUserLinkService.js` — resuelve y cachea `User.giroxUserId`.
+- `src/services/dniCbu.js` + bloque `#242 CBU POR DNI` de `server.js` — 🪪 CBU por DNI (#361, llave `dniCbu`, APAGADA de fábrica). Detalle en `docs/ARCHITECTURE.md` §12.
 - `src/services/finproService.js` — cliente de Finpro, el SEGUNDO banco con API (#349; hgcash es el primero). Detalle en `docs/ARCHITECTURE.md` §11.
 - `src/services/giroxPublisherKeys.js` — alta de jugadores con la API key del publicista.
 - `src/utils/periodRanges.js` — rangos de fecha (ayer / semana / mes) en hora argentina.
@@ -80,6 +81,19 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   de admin.js, cookie httpOnly, SW propio `admin-sw.js` con scope /adminprivado2026/).
 
 ## Cosas que NO hay que romper (gotchas)
+
+- **CBU por DNI (#361, réplica #242 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica, llave `dniCbu` + `Config['dniCbu']`):** todo lugar
+  NUEVO que le muestre o le valide el CBU a un cliente pasa por la función central `_cbuForUser(userId)` (nunca `getConfig('cbu')`
+  directo). El especial vive solo en `Config['dniCbu']`: no sumarlo a `Config['cbu']`, a la rotación ni a las cuentas de un banco (es
+  una cuenta SIN carga automática). `User.dni` guarda SIEMPRE el DNI (nunca CUIT/CUIL), sale solo de `dniCbu.dniFromIdDoc` sobre un
+  campo de ORIGEN, jerarquía manual > banco > comprobante, sin pisar. **Defensas que no se aflojan sin el owner:** el banco enseña solo
+  con la carga AUTOMÁTICA de una entrante (acá: `auto_charged` + `matchedComprobanteId`, `_dniCbuAutoLink` — este repo no tiene
+  `chargeSource`; un camino nuevo que vincule a mano NO puede enseñar; nunca un saliente); el comprobante solo si el DESTINO leído es una
+  cuenta nuestra y el origen / ordenante no somos nosotros; Finpro solo con clave de origen inequívoca o la marca `fromCUITSource`.
+  Aprender el DNI va SIN `await` en los flujos de carga. Los campos `dni*` / `cbuMode*` son `select:false`: no mandarlos a la app, a
+  publicistas ni a un log en claro (`maskDni`); las notas internas del chat no llevan el DNI (las ve `comunidad`). Un comprobante al
+  CBU especial nace `special_cbu` (fuera del matcheo y del barrido de comprobantes sin carga) y abre el chat. No renombrar
+  `// ===== #242 CBU POR DNI` / `// ===== fin #242 CBU POR DNI =====`. Detalle en `docs/ARCHITECTURE.md` §12. Test: `node scripts/test-dni-cbu.js`.
 
 - **Página del casino (#346):** se cambia en COMANDOS → `/sys_casino_url` (vacío = 1girox.com). El SSO sigue: `createSession`
   re-apunta el dominio del `redirect_url` (`applyPlayDomain`) y el CSP suma ese dominio (`_setCasinoFrameOrigin`). Usar
@@ -291,6 +305,10 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 
 ## Reglas permanentes del owner (valen en TODOS sus repos)
 
+- **CBU por DNI (owner, 2026-12-06):** el DNI del cliente se guarda SIEMPRE como DNI (nunca CUIT/CUIL) y solo del documento de QUIEN
+  ENVÍA (nunca del titular / banco que recibe); ante la duda no se guarda nada. El comprobante es fuente válida y activa el CBU especial
+  por sí solo ("no va a pasar nunca q fingan un dni falso"). Sin DNI conocido ⇒ el CBU de todos. No cambiarlo sin que el owner lo pida. Y nunca
+  se le anota a un cliente el documento de una cuenta NUESTRA ni el de un tercero por un vínculo hecho a mano ("que no sea un descontrol").
 - **Sorteos — quién ve y quién toca (owner, 2026-12-05):** la sección Sorteos del panel la pueden VER todos los roles del panel; configurar y acreditar premios, solo el admin general (sea o no el owner). No restringir la lectura ni abrir la escritura sin que lo pida.
 - **Reenvío de webhooks de hgcash (owner, 2026-12-05):** el destino por defecto del reenvío (a otra app) es INTENCIONAL: sirve para usar la misma cuenta hgcash en dos apps. No quitarlo ni cambiarlo sin que el owner lo pida.
 
