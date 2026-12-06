@@ -8,9 +8,9 @@
 
 ## Sesión 2026-12-06
 
-### 361. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — réplica del #242 de AUTOREEMBOLSOSjygactivo — admin-sw v94
+### 361. 🪪 CBU por DNI — a los clientes de un rango de DNI se les muestra un CBU ESPECIAL (APAGADO de fábrica) — réplica del #242 → #242d de AUTOREEMBOLSOSjygactivo — admin-sw v95
 
-**Estado: réplica hecha en la rama `dni-cbu` y corregida tras su auditoría (ver "Correcciones de la auditoría" más abajo); el estado
+**Estado: réplica hecha en la rama `dni-cbu` y corregida tras su auditoría (ver "Correcciones de la auditoría" y "#361c" más abajo); el estado
 de git — commit, merge a `main`, despliegue — es el que diga `git log`, este texto no lo sigue. Apagado de fábrica:
 desplegar no cambia nada. No toca `giroxService.js`, sorteos ni ningún motor de plata. PWA sin cambios (sigue v209).**
 
@@ -94,17 +94,42 @@ automática posterior de ese cliente, o un cierre a mano) y el barrido de compro
   coherente (campos en la lista de datos, claves en la lista final, nada después); se arma por dos anclas con `_buildPromptDocs`,
   que devuelve `null` si un ancla falta o está repetida: no tira al arrancar, se pide lo de siempre (sin documentos) y avisa UNA
   vez por log. (b) Con documentos pedidos, si `parseJsonLoose` no pudo (dos objetos, objeto + frase con llaves) se lee el PRIMER
-  objeto JSON balanceado (`_firstJsonObject`: respeta strings y escapes; entre varios, el que trae `es_comprobante`). El camino
-  apagado no cambia.
-- **IA — el documento no queda en `Comprobante.rawText` (#242d):** con documentos pedidos, `rawText` se arma SOLO con las claves de
+  objeto JSON balanceado que trae la clave principal `es_comprobante` (`_firstJsonObject`: respeta strings y escapes). El rescate
+  EXIGE esa clave: si ningún objeto la trae no se rescata nada (queda el error de siempre). El camino apagado no cambia.
+- **IA — el documento no queda en `Comprobante.rawText`:** con documentos pedidos, `rawText` se arma SOLO con las claves de
   siempre y valores sueltos (`_safeRawText`); si la IA contestó una lista, envolvió el objeto o anidó algo ⇒ `null`. Nunca el texto
   crudo (tampoco el del rescate). Antes se borraban `documento_*` solo del primer nivel.
 - **Tests nuevos (con mutación):** defensa `autoOk` (`skip:'own_unknown'`), rescate del primer objeto (dos objetos, objeto + frase,
   ```json, llaves y comillas dentro de un texto, ancla faltante), lista blanca de `rawText` (lista / envuelto / anidado) y el
   distintivo de la lista de usuarios por ROL. E2E: casos `ai.two` (dos objetos ⇒ carga sola igual que apagada) y `ai.raw`.
-- `admin.js` cambió un texto: NO se subió `admin-sw` (sigue v94: la rama todavía no se desplegó; si v94 ya hubiera salido, subirlo).
+- `admin-sw` v94 → **v95** (cambió el JS del panel: texto del cartel y la recorrida del #361c).
 
-**Verificación (tras las correcciones):** `node scripts/test-dni-cbu.js` 334 OK (con control de mutación);
+**#361c — réplica del #242d del origen (`ffd2128`): sin la lista de documentos NUESTROS ninguna fuente automática aprende un DNI**
+- **Qué y por qué (criterio del dueño: ante la duda NO se guarda ningún DNI):** `own.autoOk === false` = esta instancia todavía no
+  pudo leer del banco qué documentos son NUESTROS. Antes solo frenaba el comprobante (#242c); ahora también la fuente BANCO
+  (`_dniCbuLearnFromMovement` ⇒ `{ op:'none', skip:'own_unknown' }`) y la recorrida (503 `OWN_UNKNOWN`: mira `own.autoOk` ANTES de
+  buscar la tanda, no recorre ni avanza el cursor, así no saltea ninguna transferencia; no queda trabada).
+- **Qué se recupera y qué no:** lo salteado del BANCO se recupera tocando "🔎 Tomar DNI de transferencias anteriores" (la recorrida
+  camina `BankMovement`). Lo salteado de un COMPROBANTE de ese rato NO lo recupera nadie: ese cliente sigue con el CBU de todos
+  (lado seguro) o se le carga el DNI a mano.
+- **Tarjeta:** aviso "NO se toma ningún DNI solo…" con la función activa y `autoOk:false`; aviso "Hace N h que no se pueden
+  releer…" si la relectura viene fallando hace más de 1 h (`DNI_CBU_OWN_STALE_MS`, `failSince` = primer fallo de la racha; `autoOk`
+  no cambia y se sigue usando la última lista). `own` de la tarjeta trae `autoOk` y `failSince`.
+- **Una sola lectura en curso:** `_dniCbuOwnAuto` comparte la promesa de `_dniCbuOwnAutoRead` (función nueva; nunca tira: todo lo
+  que puede fallar está dentro de su `try`). Antes cada pedido simultáneo lanzaba sus 2 consultas.
+- **Panel:** `dniCbuBackfill` ya no tapa el error del server con "Listo: 0 transferencias…": muestra solo el motivo y no sigue pidiendo.
+- **Adaptación a este repo:** la recorrida sigue filtrando por `matchedComprobanteId` (sin `chargeSource`) y el enganche de
+  `hgcashAutoCarga` no lleva `if (!assign)`; sigue SIN `await`.
+- **Verificado en este repo (lo que la guía pedía):** la agregación de documentos propios lleva `.option({ maxTimeMS: 8000 })`, la
+  recorrida `.maxTimeMS(20000)`, y la conexión que usa `server.js` (`config/database.js`) tiene `socketTimeoutMS: 45000` ⇒ una
+  lectura colgada termina y la promesa compartida se suelta. **Este repo NO tiene el índice `{direction, matchStatus, createdAt}`
+  de `BankMovement`** (no se agregó ninguno): con muchos movimientos esas dos consultas pueden llegar al límite de tiempo; en ese
+  caso no se aprende ningún DNI solo (lado seguro) y la tarjeta lo avisa.
+- **Límite conocido (no se cambia):** `autoOk`, `failSince` y los dos avisos son de LA INSTANCIA que atiende la tarjeta; con varias
+  instancias la tarjeta puede no mostrar el problema de otra. `autoOk` arranca en `false` tras cada deploy: la primera carga
+  automática hace la lectura ahí mismo (sin `await`, no demora la carga).
+
+**Verificación (estado final, tras #361b y #361c):** `node scripts/test-dni-cbu.js` 377 OK (con control de mutación);
 `check-tdz` OK; sin `function` duplicadas en `server.js` ni `admin.js`; los 12 `scripts/test-*.js` exit 0. E2E local con el server real
 (mongod en memoria, 1girox / IA falsas, 127.0.0.1): llave apagada = 17 salidas idénticas a `main` (incluido el pedido a la IA byte a
 byte) y prendida 33/33 (incluye `ai.two` y `ai.raw`).

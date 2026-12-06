@@ -120,11 +120,12 @@ let _docsDegradedWarned = false;
 // #242c: SOLO con documentos pedidos y cuando la lectura de siempre (`parseJsonLoose`) no pudo: el PRIMER objeto JSON
 // balanceado del texto (respeta strings y escapes: una llave dentro de un texto no cuenta). Cubre "dos objetos" y "objeto +
 // una frase con llaves". Pedir documentos nunca puede dejar en error un comprobante que sin la función se leía.
-// Si hay varios objetos sueltos vale el primero que sea la LECTURA (trae `es_comprobante`); los documentos salen solo de ESE
-// objeto (si vinieron en otro aparte no se toman: ante la duda, sin DNI).
+// El rescate EXIGE la clave principal de la lectura (`es_comprobante`): vale el primer objeto que la trae y los documentos
+// salen solo de ESE objeto. Si ningún objeto la trae no se rescata nada (queda el error de siempre): un objeto cualquiera
+// —una nota, un fragmento— no es una lectura.
 function _firstJsonObject(text) {
   if (!text || typeof text !== 'string') return null;
-  let first = null, start = -1, depth = 0, inStr = false, esc = false;
+  let start = -1, depth = 0, inStr = false, esc = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (start === -1) { if (ch === '{') { start = i; depth = 1; inStr = false; esc = false; } continue; }
@@ -140,16 +141,13 @@ function _firstJsonObject(text) {
       let o = null;
       try { o = JSON.parse(text.slice(start, i + 1)); } catch (_) { o = null; }
       start = -1;
-      if (o && typeof o === 'object' && !Array.isArray(o)) {
-        if (Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;
-        if (!first) first = o;
-      }
+      if (o && typeof o === 'object' && !Array.isArray(o) && Object.prototype.hasOwnProperty.call(o, 'es_comprobante')) return o;
     }
   }
-  return first;
+  return null;
 }
 
-// #242d: con documentos pedidos, lo que se guarda con el comprobante (`rawText` va a la base) se arma SOLO con las claves de
+// #361b: con documentos pedidos, lo que se guarda con el comprobante (`rawText` va a la base) se arma SOLO con las claves de
 // siempre y valores sueltos (texto / número / booleano / null). Si la IA contestó una lista (`[{…}]`), envolvió el objeto
 // (`{"comprobante":{…}}`) o anidó algo, borrar `documento_*` del primer nivel no alcanza: en ese caso NO se guarda texto (null).
 // Nunca el texto crudo, tampoco el del rescate.
@@ -239,7 +237,7 @@ async function analyzeComprobante(content, opts) {
     if (wantDocs) {
       const _doc = (v) => ((typeof v === 'string' || (typeof v === 'number' && Number.isSafeInteger(v))) ? (String(v).trim() || null) : null); // texto o número entero; una lista, un objeto o un booleano no es un dato confiable
       docs = { originDoc: _doc(parsed.documento_origen), destDoc: _doc(parsed.documento_destino) };
-      rawOut = _safeRawText(parsed); // #242d: lista blanca de claves de siempre; lista / envuelto / anidado ⇒ null
+      rawOut = _safeRawText(parsed); // #361b: lista blanca de claves de siempre; lista / envuelto / anidado ⇒ null
     }
 
     const amountNum = (parsed.monto === null || parsed.monto === undefined)

@@ -90,6 +90,7 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   con la carga AUTOMÁTICA de una entrante (acá: `auto_charged` + `matchedComprobanteId`, `_dniCbuAutoLink` — este repo no tiene
   `chargeSource`; un camino nuevo que vincule a mano NO puede enseñar; nunca un saliente); el comprobante solo si el DESTINO leído es una
   cuenta nuestra y el origen / ordenante no somos nosotros; Finpro solo con clave de origen inequívoca o la marca `fromCUITSource`.
+  Sin la lista automática de documentos NUESTROS (`own.autoOk === false`) ninguna fuente automática aprende (`own_unknown`, #242c/d).
   Aprender el DNI va SIN `await` en los flujos de carga. Los campos `dni*` / `cbuMode*` son `select:false`: no mandarlos a la app, a
   publicistas ni a un log en claro (`maskDni`); las notas internas del chat no llevan el DNI (las ve `comunidad`). Un comprobante al
   CBU especial nace `special_cbu` (fuera del matcheo y del barrido de comprobantes sin carga) y abre el chat. No renombrar

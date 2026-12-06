@@ -1776,7 +1776,7 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
 - **IA de comprobantes (propio de este repo):** el pedido es UN texto. `PROMPT` no cambia; con `opts.payerDoc` se manda `PROMPT_DOCS`
   (mismo texto + `documento_origen` / `documento_destino` en la lista de datos y en la de claves; `_buildPromptDocs` lo arma por dos
   anclas y devuelve `null` si falta una ⇒ se pide lo de siempre, con un aviso por log, sin tirar al arrancar). Los documentos vuelven
-  en `payerDocs`. Con documentos pedidos: si `parseJsonLoose` no pudo, `_firstJsonObject` lee el primer objeto balanceado (el que trae
+  en `payerDocs`. Con documentos pedidos: si `parseJsonLoose` no pudo, `_firstJsonObject` lee el primer objeto balanceado que trae la clave principal (EXIGE
   `es_comprobante`); y `rawText` sale de `_safeRawText` (solo las claves de siempre con valores sueltos; lista / envuelto / anidado ⇒
   `null`; nunca el texto crudo). El camino sin documentos no cambia.
 - **Finpro — marca:** `_finproIngestIncoming` guarda `fromCUITSource` si el aviso trae `fromCuitSource:'coelsa'` (solo lo pone el webhook
@@ -1797,6 +1797,16 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
 - `special_cbu` es un valor nuevo de `Comprobante.bankMatchStatus`: el matcheo y el barrido de comprobantes sin carga (`none` /
   `pending`) no lo toman; el banner "comprobante pendiente" del panel SÍ lo muestra (se acepta y se carga a mano).
 - El DNI no va en claro a logs, notas, webhooks, exports ni respuestas a la app. Nunca escribir `dni: null` (usar `$unset`).
+- **Sin la lista automática no se aprende (#242c / #242d, acá #361c):** `own.autoOk === false` (esta instancia todavía no pudo leer
+  del banco los documentos NUESTROS) ⇒ ni el comprobante ni el banco aprenden (`skip:'own_unknown'`) y la recorrida corta con 503
+  `OWN_UNKNOWN` ANTES de buscar la tanda (no avanza el cursor). Lo del banco se recupera con la recorrida; lo de un comprobante de
+  ese rato no se recupera solo. `_dniCbuOwnAuto` comparte UNA lectura en curso (`_dniCbuOwnAutoRead`, nunca tira; reintenta al
+  minuto; `failSince` = primer fallo de la racha ⇒ aviso en la tarjeta pasada 1 h, sin tocar `autoOk`). **Toda fuente NUEVA de DNI
+  automático mira `own.autoOk`.** Hay DOS `if (!own.autoOk) {` (comprobante y movimiento) más el de la recorrida: para editarlos,
+  anclar por el texto del log o por `OWN_UNKNOWN`.
+- Límite: `autoOk`, `failSince` y sus avisos son por INSTANCIA (la tarjeta puede no mostrar el problema de otra). Este repo no tiene
+  el índice `{direction, matchStatus, createdAt}` de `BankMovement`: la agregación de documentos propios (`maxTimeMS` 8 s) y la
+  recorrida (`maxTimeMS` 20 s) pueden agotar el tiempo con muchos movimientos ⇒ no se aprende solo y la tarjeta lo avisa.
 - Límite: el DNI "por el banco" es el de quien pagó (ver WORKLOG #361, límites conocidos).
 - Límite: un comprobante `special_cbu` sin resolver puede salir de ABIERTOS si el chat se cierra (carga automática posterior o cierre
   a mano) y el barrido no lo reabre (igual que `needs_review` en `main`); el banner del chat lo muestra 48 h.
