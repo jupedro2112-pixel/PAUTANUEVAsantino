@@ -4,7 +4,23 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-06**
+> **Última actualización: 2026-12-15**
+
+## Sesión 2026-12-15
+
+### 362. 🔌 CBU por DNI se prende en 🏛️ Bancos — Configuración (no en COMANDOS) — réplica #245 de AUTOREEMBOLSOSjygactivo — admin-sw v96
+
+**Pedido del owner (2026-12-15):** "que todo lo que sea BANCO, CBU, etc. se active desde BANCOS CONFIGURACION y no desde COMANDOS".
+- La tarjeta 🪪 CBU por DNI (la de UNA cuenta, #361 — no se trajo el #244 de 3 cuentas) se movió tal cual de COMANDOS a 🏛️ Bancos —
+  Configuración, debajo de "💳 Datos de pago". Arriba de ella, bloque nuevo **🔌 Funciones de banco — prender / apagar** (solo admin general).
+- Misma llave (`Config['features']`) y misma ruta (`/api/admin/features`): solo cambia DÓNDE se ve. `featureFlags.BANK_KEYS = ['dniCbu']`;
+  el GET la devuelve como `bankKeys` y COMANDOS → 🧩 Funciones ya no la lista (ni en "Prendidas") ni carga la tarjeta. Bancos manda SOLO
+  las llaves cambiadas respecto de lo dibujado y redibuja con la respuesta del POST (sin releer: otra instancia puede tener memoria vieja);
+  recarga la tarjeta solo si cambió su llave. El mensaje "CBU por DNI está apagado" apunta a Bancos.
+- Adaptación vs. el origen: este repo no tiene PEPEPAY ⇒ solo `dniCbu`.
+- Regla para adelante (CLAUDE.md): toda llave / tarjeta NUEVA de banco / CBU va en Bancos — Configuración (sumarla a `BANK_KEYS`).
+- Tests: `test-dni-cbu.js` 380 OK (3 nuevos del #245; el enganche de la tarjeta ahora se busca en `loadBankFeatures`). Resto OK salvo
+  `test-sorteos-server.js` (B3 "pasada automática dentro de los 50 min"), que ya fallaba igual antes de este cambio.
 
 ## Sesión 2026-12-06
 

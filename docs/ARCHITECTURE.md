@@ -1319,7 +1319,8 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
 - **`src/services/featureFlags.js`** — `Config['features']` = `{ datosIa, fraudRadar, notifCenter, autopilot,
   stories, legacyNotifs, sorteos, dniCbu }` (`sorteos` = #360, §10.4; `dniCbu` = #361, §12), **todo `false` por default**, cache 30 s por proceso. `isOn(name)`, `getAll()`,
   `set(patch, by)`. Rutas `GET/POST /api/admin/features` (POST solo admin general). Hooks `onFeaturesChanged(fn)`
-  en server.js (p. ej. limpiar lo que una función programó al apagarla). Panel: COMANDOS → "🧩 Funciones"; los
+  en server.js (p. ej. limpiar lo que una función programó al apagarla). Panel: COMANDOS → "🧩 Funciones" (salvo las de BANCO,
+  `featureFlags.BANK_KEYS`: esas en 🏛️ Bancos — Configuración → 🔌, #362); los
   `.nav-item[data-feature]` se esconden si el flag está OFF (`applyFeatureNav`). Regla: **toda función replicada de
   PICA ROJA consulta su flag** en sus rutas (responder 404 `FEATURE_OFF` / `{ok:false, off:true}` apagada) y al
   principio de cada cron.
@@ -1743,6 +1744,11 @@ sin salida estructurada): el campo se pidió dentro de ese mismo prompt.
 A los clientes cuyo DNI cae en un rango se les muestra un **CBU especial** (cuenta sin carga automática); al resto, el de siempre.
 Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
 
+- **Dónde (#362, réplica #245; pedido del owner: "todo lo de BANCO / CBU se activa desde Bancos — Configuración"):** la llave y la tarjeta 🪪 viven en
+  🏛️ Bancos — Configuración (bloque "🔌 Funciones de banco", `loadBankFeatures` / `saveBankFeatures`, debajo de "💳 Datos de pago"; lo llama
+  `loadBanksConfigSection`), NO en COMANDOS. Misma llave `Config['features']` y misma ruta `/api/admin/features` (manda SOLO las llaves de
+  `featureFlags.BANK_KEYS` = dniCbu que el admin cambió respecto de lo dibujado, y redibuja con la respuesta del POST; el server mezcla).
+  El GET devuelve `bankKeys`; COMANDOS → 🧩 Funciones las filtra. Una llave NUEVA de banco se suma a `BANK_KEYS`.
 - **Llaves:** `featureFlags.dniCbu` + `Config['dniCbu']` (`enabled, desde, hasta, cbu, alias, titular, banco, ownDocs`). `dniCbu.normalizeConfig`
   solo da `active:true` con todo completo y válido. `_dniCbuActive()` devuelve la config activa o `null`.
 - **Archivos:** `src/services/dniCbu.js` (reglas puras, copia exacta del origen), bloque `// ===== #242 CBU POR DNI` de `server.js`,
