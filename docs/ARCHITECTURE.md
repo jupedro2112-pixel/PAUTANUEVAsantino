@@ -5,7 +5,7 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-12-06** — **🪪 CBU por DNI: CBU especial para un rango de DNI, apagado de fábrica (#361, réplica #242 de AUTOREEMBOLSOSjygactivo; §12)** · antes: **2026-12-04** — **sorteos por encima del casino + multicuenta por banco en hgcash (#360b, §10.4)** · **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
+> Última actualización: **2026-12-15** — **🪪 CBU por DNI: hasta 3 cuentas especiales con tope diario / mensual y rotación (#363, réplica #244; §12)** · antes: **2026-12-06** — **🪪 CBU por DNI: CBU especial para un rango de DNI, apagado de fábrica (#361, réplica #242 de AUTOREEMBOLSOSjygactivo; §12)** · antes: **2026-12-04** — **sorteos por encima del casino + multicuenta por banco en hgcash (#360b, §10.4)** · **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
 > interruptor `featureFlags.sorteos` APAGADO de fábrica) (#360, réplica #271–#271d de BUFFALOGIROX; §10.4)** · antes: **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
 > otros bonos automáticos (#359, réplica #267/#268/#270 de BUFFALOGIROX; sección "Bono general de carga")** · antes: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
 > "🏦 Elegir cuenta" (#358, réplica #223 de AUTOREEMBOLSOSjygactivo; §11.4b)** · antes: **regalo a un jugador con bono activo → se UNIFICA con el bono anterior, tarjetas del cierre
@@ -1753,6 +1753,22 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
   solo da `active:true` con todo completo y válido. `_dniCbuActive()` devuelve la config activa o `null`.
 - **Archivos:** `src/services/dniCbu.js` (reglas puras, copia exacta del origen), bloque `// ===== #242 CBU POR DNI` de `server.js`,
   bloque `#242` de `admin.js`.
+- **Varias cuentas especiales con tope y rotación (#363, réplica #244):** `Config['dniCbu'].accounts[]` (hasta 3, clave fija por fila `s1`–`s3`,
+  `limitDay` / `limitMonth` en pesos o null, `paused`) + `onAllFull` (`normal` = todas llenas ⇒ el CBU de todos, `why:'full'`; `restart` =
+  otra vuelta: tope DIARIO × vuelta, el MENSUAL es duro). Forma vieja de una cuenta ⇒ `s1` (y el valor nuevo repite arriba la 1ª cuenta SIN
+  pausar). `dniCbu.pickAccount(cfg, usage)` elige SIN estado la primera sin pausar que no llegó al tope; `_cbuForUser` la muestra
+  (`acctKey`) y la anota en `User.cbuShownKey` / `cbuShownCbu` / `cbuShownAt` (select:false, sin esperar, condicional). Lo cargado:
+  `_dniCbuDepositAcct(user, origin, movementId)` en `POST /api/admin/deposit` (antes del `Transaction.create`, nunca frena) marca
+  `metadata.dniCbuAcct` + `dniCbuCbu` según el comprobante especial reciente (24 h, `Comprobante.dniCbuAcct` / `dniCbuCbu`) o la cuenta
+  mostrada, SIEMPRE por CBU (las filas se pueden reordenar). **Este repo:** la carga manual no tiene selector de origen ni elige un
+  movimiento de la bandeja ⇒ se llama con `(user, null, null)` (cuenta siempre que al cliente le toque el especial o haya comprobante al
+  especial); `hgcashConsumeOnManualDeposit` no deja `metadata.movementId`, así que una carga que en realidad entró por hgcash / Finpro
+  también suma (lado seguro: rota antes). Sin marca ni bonus fallido, la `metadata` de la carga sigue `null`. Después del create,
+  `_dniCbuUsageTouch()`. `_dniCbuUsage` agrega hoy / mes argentino (`dniCbu.artBounds`) las marcadas sin `metadata.movementId` (índice
+  parcial `dniCbuAcct_ts` en Transaction); `usageForCfg` las asigna a cada cuenta por su CBU (cambiar el CBU de una fila arranca de cero).
+  Memoria 20 s (con generación), 5 s sin reintentar tras un fallo; sin lectura ⇒ la primera cuenta sin pausar. Tarjeta: 3 filas con
+  "Hoy / Mes / 🟢 EN USO (vuelta N)" + selector "Cuando TODAS llegan al tope" + avisos; cartel del chat: qué cuenta se le mostró.
+  Despliegue por tandas: no tocar la tarjeta 🪪 mientras convivan instancias viejas.
 - **Decisión:** `_cbuForUser(userId)` → `{ cbu, special, why }`. Sin función activa devuelve `getConfig('cbu')` sin leer al usuario. Con
   función: `dniCbu.decide(user, cfg)` — `cbuMode:'special'` ⇒ especial; `'normal'` ⇒ el de todos; si no, DNI con fuente conocida dentro de
   `[desde, hasta]` (comparación numérica) ⇒ especial. Solo `role:'user'`. Cualquier error ⇒ el de todos.
@@ -1819,4 +1835,8 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
 - IA: pedir documentos nunca puede dejar en error un comprobante que apagado se leía, y un documento nunca queda en `rawText`: no
   volver a guardar lo parseado "menos `documento_*`" ni el texto crudo cuando se pidieron documentos (usar `_safeRawText`).
 - En este repo no hay selector de origen ni cierre diario: los textos al cajero dicen solo "cargá a mano".
+- #363 (réplica #244): un flujo NUEVO de carga manual que pueda recibir plata de una cuenta especial tiene que marcar la Transaction con
+  `_dniCbuDepositAcct` (si no, esa plata no cuenta para el tope y la rotación se queda corta). La marca solo sirve SIN
+  `metadata.movementId`. La clave de cuenta es la fila del panel: no reordenar las filas en el código. Hoy la única carga manual es
+  `POST /api/admin/deposit`.
 - Test: `node scripts/test-dni-cbu.js` (con control de mutación).

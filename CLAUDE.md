@@ -94,7 +94,9 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   Aprender el DNI va SIN `await` en los flujos de carga. Los campos `dni*` / `cbuMode*` son `select:false`: no mandarlos a la app, a
   publicistas ni a un log en claro (`maskDni`); las notas internas del chat no llevan el DNI (las ve `comunidad`). Un comprobante al
   CBU especial nace `special_cbu` (fuera del matcheo y del barrido de comprobantes sin carga) y abre el chat. No renombrar
-  `// ===== #242 CBU POR DNI` / `// ===== fin #242 CBU POR DNI =====`. Detalle en `docs/ARCHITECTURE.md` §12. Test: `node scripts/test-dni-cbu.js`.
+  `// ===== #242 CBU POR DNI` / `// ===== fin #242 CBU POR DNI =====`. **#363 (réplica #244):** hasta 3 cuentas especiales con tope diario /
+  mensual que rotan (`dniCbu.pickAccount`, sin estado); lo cargado sale de las cargas MANUALES marcadas con `_dniCbuDepositAcct`
+  (`metadata.dniCbuAcct`): un flujo nuevo de carga manual tiene que marcarlas. Detalle en `docs/ARCHITECTURE.md` §12. Test: `node scripts/test-dni-cbu.js`.
 
 - **Página del casino (#346):** se cambia en COMANDOS → `/sys_casino_url` (vacío = 1girox.com). El SSO sigue: `createSession`
   re-apunta el dominio del `redirect_url` (`applyPlayDomain`) y el CSP suma ese dominio (`_setCasinoFrameOrigin`). Usar
