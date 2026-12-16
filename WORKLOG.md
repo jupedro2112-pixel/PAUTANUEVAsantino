@@ -23,6 +23,8 @@ Todo con la llave APAGADA sigue igual que antes. `src/services/sharedLedger.js` 
 - **Soltar / textos:** si ya no había reclamo limpia el texto y lo dice; nunca borra un reclamo propio; una carga a mano correcta limpia "tomada (sin terminar)…".
 - **403 de Cloudflare:** `_sharedCleanReject` exige código propio de la API o 422 (mismo criterio que giroxNARDOnuevoo).
 Test: `node scripts/test-shared-ledger.js` (95 OK).
+- **Segunda auditoría (aprobada: apagado, aviso y, tras unos días en aviso, frenar).** Últimos dos detalles: el MISMO comprobante mandado
+  dos veces cuenta como uno al anotar su COELSA, y "Soltar" solo libera reclamos de OTRAS apps (uno propio puede ser de una carga en duda).
 
 ### 369. 🔗 Registro compartido de transferencias entre apps (APAGADO de fábrica) — réplica del #251 → #251c de AUTOREEMBOLSOSjygactivo — admin-sw v99
 

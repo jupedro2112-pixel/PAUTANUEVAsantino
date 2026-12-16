@@ -6437,7 +6437,8 @@ async function _sharedNoteUnlinked(user, amount, forced = false) {
     const comps = await _sharedRecentReceipts(user.id, amount);
     const holders = [...new Set(comps.map((c) => _sharedNameHash(c.originHolder)).filter(Boolean))];
     if (holders.length) await sharedLedger.addUnlinked(app, { username: user.username, amount: Number(amount), holders });
-    const one = !forced && comps.length === 1 && comps[0].amount != null ? comps[0] : null, c = one ? sharedLedger.normCoelsa(one.coelsaCode) : null;
+    const cs = comps.map((x) => (x.amount != null ? sharedLedger.normCoelsa(x.coelsaCode) : null)); // el MISMO comprobante mandado dos veces cuenta como uno
+    const one = comps[0], c = !forced && cs.length && cs.every(Boolean) && new Set(cs).size === 1 ? cs[0] : null;
     if (!c) return;
     const r = await sharedLedger.markCharged(app, ['c:' + c], { amount: Number(amount), username: user.username, via: 'a mano (comprobante)', holder: _sharedNameHash(one.originHolder), chargedAt: new Date() });
     if (r.conflict) await _sharedAlertDouble(app, { movementId: 'comprobante', amount, matchedUserId: user.id, matchedUsername: user.username, fromName: one.originHolder }, r.conflict);

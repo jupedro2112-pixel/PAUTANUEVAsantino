@@ -199,6 +199,7 @@ const D = 'POST /api/admin/deposit', held = () => ((shared.cs.transfers || {}).r
   [a, b] = pair('block'); a.comp.rows.push({ ...comp, coelsaCode: cz }); await dep(a); r = await b.load(mk('m1'));
   t('C2 a mano ANTES del aviso del banco ⇒ la otra app ya no la carga', a.paid.length === 1 && b.paid.length === 0 && r === 'duplicate', [a.notes, r]);
   [a, b] = pair('block'); a.comp.rows.push({ ...comp, coelsaCode: cz }); await dep(a, 1); t('C2 forzada ("es otra") ⇒ no anota la del comprobante', a.paid.length === 1 && held().length === 0);
+  [a, b] = pair('block'); a.comp.rows.push({ ...comp, coelsaCode: cz }, { ...comp, id: 'c2', coelsaCode: cz }); await dep(a); t('C2 el MISMO comprobante dos veces cuenta como uno y se anota', a.paid.length === 1 && held().length === 1 && held()[0].state === 'charged', held());
   [a, b] = pair('block'); a.comp.rows.push({ ...comp, coelsaCode: cz }, { ...comp, id: 'c2', coelsaCode: 'B' + cz.slice(1) }); await dep(a); t('C2 con dos comprobantes iguales no adivina', a.paid.length === 1 && held().length === 0);
   [a, b] = pair('block'); a.comp.rows.push({ ...comp, amount: null, coelsaCode: cz }); await dep(a); t('C2 comprobante sin monto leído ⇒ no anota', a.paid.length === 1 && held().length === 0);
   [a, b] = pair(); await b.ledger.markCharged('b.com', ['c:' + cz], {}); a.comp.rows.push({ ...comp, coelsaCode: cz }); await dep(a); t('C2 si ya figura cargada en otra app ⇒ alerta de carga doble', a.paid.length === 1 && /POSIBLE CARGA DOBLE/.test(a.notes.join()), a.notes);
