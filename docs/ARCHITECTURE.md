@@ -612,6 +612,7 @@ tenían los 4 clientes viejos.
 | `VIP_WAGER_EPOCH` | `2026-07` | Primer mes que se acumula (cuando arrancó 1girox) |
 | `VIP_ACTIVE_DAYS` | `3` | Días de `lastLogin` que definen "activo" para el tick de 30 min |
 | `VIP_STATS_TIMEOUT_MS` | — (usa `GIROX_STATS_BATCH_TIMEOUT_MS`, 45000) | Espera por request de las lecturas de stats del VIP (mín. 5000). Solo el VIP (#364) |
+| `REFUND_CLAIM_STATS_TIMEOUT_MS` | `35000` | UN intento de lectura del período al COBRAR un reembolso (5–40 s, cola de rate limit ≤ 5 s: lectura + crédito antes del corte de 60 s de nginx). La pantalla (`/api/refunds/status`) usa `staleOk`: la última lectura buena al instante (refresco de fondo de 50 s si tiene > 10 min, 3 min de enfriamiento si falla) o, sin lectura guardada, UNA lectura larga de fondo por clave (espera ~18 s, si no → `code:'pending'`). Lo viejo NUNCA llega a un pago (#365) |
 
 Opcionales/afinado: `GIROX_TIMEOUT_MS` (20000) y las `GIROX_MIGRATION_*` del script.
 🪦 `GIROX_ADMIN_*` y `GIROX_AGENT_USER_ID` se fueron con el scraping del panel (#101).

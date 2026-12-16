@@ -8,6 +8,30 @@
 
 ## Sesión 2026-12-16
 
+### 365. Reembolsos — la pantalla muestra la última lectura buena (no $0) y el cobro hace UN intento < 60 s — réplica #278 de BUFFALOGIROX
+
+**Problema:** `/api/refunds/status` pedía `getPlayerStats` del mes entero; para los jugadores que más juegan la plataforma tardaba
+> 20 s (timeout) ⇒ la pantalla mostraba $0. El reclamo (`fresh`, con reintentos 2/5/15 s) podía fallar una y otra vez o pasarse
+del corte de 60 s de nginx (el cliente veía error y la plata podía entrar igual).
+
+**Qué se hizo (`src/services/giroxService.js`):**
+- `getPlayerStats` acepta `opts.staleOk` (SOLO pantalla, nunca con `fresh`): con lectura buena guardada (`_statsLastGood`, sin
+  vencimiento, tope 20.000) contesta al instante; si tiene > 10 min la refresca de fondo (un intento de 50 s, enfriamiento de 3 min
+  si falla). Sin lectura guardada: UNA lectura larga de fondo por clave (`_statsLongReads`), la pantalla espera ~18 s y si no
+  llegó contesta `code:'pending'` (la lectura sigue y deja el valor para la próxima apertura).
+- `opts.timeoutMs`, `opts.retryable` y `opts.maxQueueWaitMs` pasan a `_request` → `_acquireSlot(laneKey, maxWaitMs)`.
+- **Diferencias con BUFFALO:** `_request` de PAUTA ya aceptaba `timeoutMs` (default `0` = `GIROX_TIMEOUT_MS`), así que sin
+  `opts.timeoutMs` se pasa `0` (no `null`) y nada cambia para el resto de los llamadores; los timeouts del batch
+  (`GIROX_STATS_BATCH_TIMEOUT_MS`, 45 s) y del VIP (#364) no se tocaron. La rama `retryable` por `staleOk` del original era
+  inalcanzable (la pantalla sale antes) y se omitió. El diario de la pantalla sigue condicionado a `dailyEnabled`.
+
+**`server.js`:** la pantalla usa `{ staleOk: true }` en semanal / mensual / diario (si está habilitado). Los 3 reclamos:
+`{ fresh: true, retryable: false, timeoutMs: _REFUND_CLAIM_STATS_TIMEOUT_MS, maxQueueWaitMs: 5000 }` (env
+`REFUND_CLAIM_STATS_TIMEOUT_MS`, 5–40 s, default 35 s). **Un valor viejo NUNCA llega a un pago** (los reclamos no pasan `staleOk`).
+
+Test: `node scripts/test-refund-slow.js` (14 OK, con 2 chequeos propios de PAUTA). Suite completa OK salvo
+`test-sorteos-server.js` (falla previa, igual sin este cambio).
+
 ### 364. Niveles VIP — lectura PARCIAL del batch de stats (una tanda de publicista lenta congelaba el progreso de todos) — réplica #277 de BUFFALOGIROX
 
 **Problema (medido en el origen):** `getPlayersStatsBatch` (`src/services/giroxService.js`) agrupa por key (master / publicista) y parte
