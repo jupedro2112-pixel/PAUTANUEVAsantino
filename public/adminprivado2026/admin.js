@@ -6077,6 +6077,7 @@ async function loadCBUConfig() {
     loadRegistrationMode();
     loadDatosIaPin();
     loadBonusRolloverCfg(); // #278
+    loadAutopilotRollover(); // #367
     // Cargar la config del bono de primera carga (solo admin general)
     loadFirstChargeBonus();
     loadGeneralDepositBonusCfg(); // #359
@@ -9090,6 +9091,45 @@ async function saveInstantCashback() {
 }
 window.saveInstantCashback = saveInstantCashback;
 window.loadInstantCashbackCfg = loadInstantCashbackCfg;
+
+// ---- #367 Rollover de los bonos del piloto automático (COMANDOS) ----
+let _apRoll = { x: 2, def: 2, options: [0, 2, 3, 5, 10], allowed: null };
+function _apRollRender() {
+    const box = document.getElementById('apRollOptions');
+    const hint = document.getElementById('apRollHint');
+    if (!box) return;
+    const allowed = Array.isArray(_apRoll.allowed) ? _apRoll.allowed.map(Number) : null;
+    box.innerHTML = (_apRoll.options || [0, 2, 3, 5, 10]).map(function(n) {
+        const ok = !allowed || allowed.includes(n);
+        return '<button type="button" class="btn ' + (n === _apRoll.x ? 'btn-primary' : 'btn-secondary') + '" onclick="apRollPick(' + n + ')" style="min-width:64px;' + (ok ? '' : 'opacity:.45;') + '"'
+            + (ok ? '' : ' title="La plataforma no permite x' + n + '"') + '>' + (n === 0 ? 'x0 (sin)' : 'x' + n) + (ok ? '' : ' ⚠️') + '</button>';
+    }).join('');
+    if (hint) hint.innerHTML = 'Elegido: <b>x' + _apRoll.x + '</b>' + (_apRoll.x === _apRoll.def ? ' (de fábrica)' : ' · de fábrica x' + _apRoll.def) + '.'
+        + (allowed ? ' <span style="color:#777">Permitidos por la plataforma: ' + allowed.map(function(n) { return 'x' + n; }).join(', ') + '.</span>' : '');
+}
+function apRollPick(n) { _apRoll.x = Number(n); _apRollRender(); }
+async function loadAutopilotRollover() {
+    const form = document.getElementById('apRolloverForm');
+    const header = document.getElementById('apRolloverHeader');
+    try {
+        const r = await authFetch('/api/admin/autopilot-rollover');
+        if (!r.ok) { if (form) form.style.display = 'none'; if (header) header.style.display = 'none'; return; }
+        const j = await r.json();
+        _apRoll = { x: Number(j.x), def: Number(j.def), options: j.options || [0, 2, 3, 5, 10], allowed: j.allowed || null };
+        if (form) form.style.display = ''; if (header) header.style.display = '';
+        _apRollRender();
+    } catch (e) { if (form) form.style.display = 'none'; if (header) header.style.display = 'none'; }
+}
+async function saveAutopilotRollover() {
+    try {
+        const r = await authFetch('/api/admin/autopilot-rollover', { method: 'POST', body: JSON.stringify({ x: _apRoll.x }) });
+        const j = await r.json();
+        if (!r.ok) { showToast(j.error || 'No se pudo guardar', 'error'); return; }
+        _apRoll.x = Number(j.x); _apRoll.allowed = j.allowed || _apRoll.allowed; _apRollRender();
+        showToast('Rollover del piloto: x' + j.x, 'success');
+    } catch (e) { showToast('Error de conexión', 'error'); }
+}
+window.apRollPick = apRollPick; window.saveAutopilotRollover = saveAutopilotRollover; window.loadAutopilotRollover = loadAutopilotRollover;
 
 // ---- Rollover GLOBAL de bonos (#278) ----
 // Radios x0/x2/x3/x5/x10. Los que la plataforma NO permite (bonus.multipliers

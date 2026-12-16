@@ -1388,6 +1388,12 @@ POST valida fecha real, ≤ 92 días, % 1–200, tope ≤ $100.000.000, excedent
 - **Piloto:** `getAutopilotConfig` (fijo: 19:00, 4 h, 3 tandas/30 min, tope 8 o el del Centro), `_autopilotMonthItems(Raw)`,
   `_autopilotProgramMonth`, `_autopilotClearFuture`, `_autopilotTick`; ruta `/api/admin/cronograma-autopilot`. Las campañas
   las ejecuta `_schedTick` como cualquier otra (`payload` → `_createNotifBatchFromBody`).
+- **Rollover de los bonos del piloto (#366/#367):** el lote con % automático exige `rolloverX`; ausente/vacío = x2 (default del
+  formulario del panel). El rollover del piloto se elige en COMANDOS → "🤖 Rollover de los bonos del piloto automático"
+  (`Config['autopilotRollover'] {x}`, de fábrica `AUTOPILOT_ROLLOVER_DEFAULT` = 2, opciones `BONUS_ROLLOVER_OPTIONS`, guarda solo
+  el admin general y se valida contra `bonus.multipliers` de la plataforma; rutas `/api/admin/autopilot-rollover`). Se aplica al
+  SALIR cada tanda en `_schedRunPart` (`c.autoKey` + % automático), así alcanza a las campañas ya programadas. El rollover
+  GLOBAL activado lo pisa, como a todo. Test: `node scripts/test-autopilot-rollover.js`.
 - Locks multi-instancia: `_cronClaim(name, ttl)` sobre `Config['cronlock_<name>']` (fail-open).
 
 

@@ -851,6 +851,25 @@ document.addEventListener('change', function (ev) {
                             <button type="button" class="btn btn-primary" onclick="saveBonusRollover()">💾 Guardar rollover global</button>
                         </div>
 
+                        <!-- ROLLOVER del PILOTO AUTOMÁTICO (#367, solo admin general guarda) -->
+                        <div class="panel-subheader" style="margin-top: 24px;" id="apRolloverHeader">
+                            <h3>🤖 Rollover de los bonos del piloto automático</h3>
+                        </div>
+                        <div class="cbu-form" id="apRolloverForm">
+                            <p style="color:#aaa;font-size:12px;line-height:1.5;margin:0 0 10px;">
+                                Cuántas veces tiene que jugar el cliente el bono (% automático) de las campañas que arma solo el
+                                <b>🤖 piloto automático</b> del Cronograma. De fábrica <b>x2</b>, como un lote armado a mano.
+                                Vale también para las campañas ya programadas (se aplica cuando sale cada tanda).
+                                Si el <b>Rollover GLOBAL</b> de arriba está activado, manda ese.
+                            </p>
+                            <div class="form-group">
+                                <label>Multiplicador</label>
+                                <div id="apRollOptions" style="display:flex;gap:8px;flex-wrap:wrap;"></div>
+                                <small id="apRollHint" style="color:#aaa;font-size:11px;display:block;margin-top:6px;"></small>
+                            </div>
+                            <button type="button" class="btn btn-primary" onclick="saveAutopilotRollover()">💾 Guardar rollover del piloto</button>
+                        </div>
+
                         <!-- Cashback INSTANTÁNEO tipo Stake (#254, solo admin general) -->
                         <div class="panel-subheader" style="margin-top: 24px;" id="cashbackHeader">
                             <h3>📉 Cashback instantáneo (tipo Stake)</h3>

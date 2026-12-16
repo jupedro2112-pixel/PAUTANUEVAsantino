@@ -15434,6 +15434,41 @@ app.post('/api/admin/bonus-rollover', authMiddleware, adminMiddleware, async (re
   } catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
 });
 
+// ===== #367 ROLLOVER DEL PILOTO AUTOMÁTICO =====
+// Rollover de los bonos (% automático) que arma el 🤖 piloto del Cronograma. Config['autopilotRollover'] = { x }.
+// De fábrica x2 (= el valor que trae el formulario de lotes del panel). Se aplica al SALIR cada tanda (_schedRunPart),
+// así cambia también las campañas ya programadas. El rollover GLOBAL, si está activado, lo pisa igual que a todo.
+const AUTOPILOT_ROLLOVER_DEFAULT = 2;
+async function getAutopilotRollover() {
+  let x = null;
+  try { const c = await getConfig('autopilotRollover', null); x = c && c.x != null ? Math.round(Number(c.x)) : null; } catch (_) {}
+  return BONUS_ROLLOVER_OPTIONS.includes(x) ? x : AUTOPILOT_ROLLOVER_DEFAULT;
+}
+async function _platformBonusMultipliers() {
+  try {
+    const cfg = await girox.getPlatformConfig();
+    const allowed = cfg && cfg.success && cfg.config && cfg.config.bonus && cfg.config.bonus.multipliers;
+    return Array.isArray(allowed) && allowed.length ? allowed.map(Number) : null;
+  } catch (_) { return null; }
+}
+app.get('/api/admin/autopilot-rollover', authMiddleware, adminMiddleware, async (req, res) => {
+  try { res.json({ success: true, x: await getAutopilotRollover(), def: AUTOPILOT_ROLLOVER_DEFAULT, options: BONUS_ROLLOVER_OPTIONS, allowed: await _platformBonusMultipliers() }); }
+  catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
+});
+app.post('/api/admin/autopilot-rollover', authMiddleware, adminMiddleware, async (req, res) => {
+  try {
+    if (req.user.role !== 'admin') return res.status(403).json({ error: 'Solo admin general' });
+    const x = Math.round(Number((req.body || {}).x));
+    if (!BONUS_ROLLOVER_OPTIONS.includes(x)) return res.status(400).json({ error: `Rollover inválido. Opciones: ${BONUS_ROLLOVER_OPTIONS.map((n) => 'x' + n).join(', ')}` });
+    const allowed = await _platformBonusMultipliers();
+    if (allowed && !allowed.includes(x)) return res.status(400).json({ error: `La plataforma solo permite estos multiplicadores para bonos: ${allowed.map((n) => 'x' + n).join(', ')}. Elegí uno de esos.` });
+    await setConfig('autopilotRollover', { x });
+    logger.info(`[autopiloto] ${req.user.username}: rollover de los bonos del piloto → x${x}`);
+    res.json({ success: true, x, def: AUTOPILOT_ROLLOVER_DEFAULT, options: BONUS_ROLLOVER_OPTIONS, allowed });
+  } catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
+});
+// ===== fin #367 ROLLOVER DEL PILOTO AUTOMÁTICO =====
+
 app.get('/api/admin/instant-cashback', authMiddleware, adminMiddleware, async (req, res) => {
   try { res.json(await getInstantCashbackConfig()); }
   catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
@@ -28209,6 +28244,8 @@ async function _schedRunPart(c, part) {
     if (pl.mode === 'code' && c.parts.some(p => p.idx !== part.idx && p.code)) pl.code = null;
   }
   if (!pl.name) pl.name = (c.name || 'Campaña') + (nParts > 1 ? ` (tanda ${part.idx + 1}/${nParts})` : '');
+  // #367: bono del 🤖 piloto ⇒ el rollover que diga COMANDOS HOY (también en campañas programadas antes del cambio).
+  if (c.autoKey && pl.giftType === 'percent' && pl.applyMode === 'auto') pl.rolloverX = await getAutopilotRollover();
   const r = await SCHED_ADAPTER.createBatch(pl, user);
   if (!r || r.http !== 200 || !r.body || !r.body.success) throw new Error((r && r.body && r.body.error) || 'el lote no se pudo crear');
   const _t = r.body.totals || {};

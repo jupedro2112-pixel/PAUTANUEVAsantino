@@ -8,6 +8,15 @@
 
 ## Sesión 2026-12-16
 
+### 367. 🤖 Rollover de los bonos del piloto automático, editable desde COMANDOS — admin-sw v98
+
+**Pedido del owner (2026-12-16):** "dejalo en x2, pero q sea modificable desde comandos como todo". Card nueva en COMANDOS debajo
+del Rollover GLOBAL: botones x0/x2/x3/x5/x10 (los que jugaygana.io no permite, grisados), guarda solo el admin general y se
+valida contra los multiplicadores de la plataforma. `Config['autopilotRollover'] {x}`, de fábrica **x2**. Se aplica al salir cada
+tanda del piloto (`_schedRunPart`, por `c.autoKey`): cambiarlo alcanza también a las campañas ya programadas, sin reprogramar.
+Si el Rollover GLOBAL está activado, manda ese. Bloque `// ===== #367 ROLLOVER DEL PILOTO AUTOMÁTICO` … `fin #367` (el test lo
+recorta: no renombrar). Test: `node scripts/test-autopilot-rollover.js` (13 OK).
+
 ### 366. 🤖 Cronograma — el PILOTO AUTOMÁTICO dejaba en "Error" todas sus campañas con bono
 
 **Incidente (VIPCARGAS, reportado por un encargado 2026-12-15):** en 🗓️ Cronograma, del 2 al 14-dic las campañas del piloto con
