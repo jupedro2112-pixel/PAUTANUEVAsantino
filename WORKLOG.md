@@ -8,6 +8,22 @@
 
 ## Sesión 2026-12-16
 
+### 369b. 🔗 Registro compartido: correcciones de la auditoría independiente — admin-sw v100
+
+Todo con la llave APAGADA sigue igual que antes. `src/services/sharedLedger.js` no se tocó. Qué cambió en `server.js`:
+- **Forzar con dos transferencias iguales:** la carga a mano reclama la siguiente antes de usarla; las que tiene otra app se saltean con su nota.
+- **Carga a mano ANTES del aviso del banco:** con UN solo comprobante de ese monto y COELSA queda anotada como cargada (no si se forzó).
+- **Banco en modo sombra:** con el registro prendido la carga a mano cuenta lo vinculado en sombra de las últimas 24 h.
+- **Atraso del ciclo:** se anota primero lo más nuevo.
+- **Soltar en la carga a mano** (`_sharedManualRelease`): acá no se reserva la transferencia, así que se suelta solo si sigue como se la vio; si la
+  automática la tomó mientras se soltaba, se vuelve a reclamar.
+- **Intento propio sin resolver** (`chargeAttempts` > 0 o texto SIN CONFIRMAR): si otra app ya la cargó NO se cierra como duplicada, queda nota de
+  POSIBLE CARGA DOBLE. Salida: si el cajero fuerza, se cierra conservando el motivo.
+- **Carga a mano sin respuesta clara:** queda "SIN CONFIRMAR: … verificar en la plataforma" en la transferencia, también con la base común caída.
+- **Soltar / textos:** si ya no había reclamo limpia el texto y lo dice; nunca borra un reclamo propio; una carga a mano correcta limpia "tomada (sin terminar)…".
+- **403 de Cloudflare:** `_sharedCleanReject` exige código propio de la API o 422 (mismo criterio que giroxNARDOnuevoo).
+Test: `node scripts/test-shared-ledger.js` (95 OK).
+
 ### 369. 🔗 Registro compartido de transferencias entre apps (APAGADO de fábrica) — réplica del #251 → #251c de AUTOREEMBOLSOSjygactivo — admin-sw v99
 
 **Pedido del owner (2026-12-16):** varias apps comparten banco y la misma transferencia se podía cargar en dos. Todas anotan en una base

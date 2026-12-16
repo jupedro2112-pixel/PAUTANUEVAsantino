@@ -1882,16 +1882,20 @@ mongoose, perezosa, `BANK_SHARED_URI` (se lee después de cargar los secrets).
 - **Carga automática** (`hgcashAutoCarga`, hgcash y Finpro): `_sharedClaim` después del candado y del guard de duplicados y ANTES de reservar
   los bonos (si frena no hay nada que devolver). Si frena: suelta `HgcashCharge`, chat a ABIERTOS y `duplicate` + `sharedTakenBy` (ya cargada
   en otra) o `needs_review` (tomada sin terminar / base sin respuesta).
-- **Cuándo se suelta:** falló antes de la plataforma, o `_sharedCleanReject` (4xx de negocio, sin configurar, monto inválido). Todo lo demás es
+- **Cuándo se suelta:** falló antes de la plataforma, o `_sharedCleanReject` (4xx con código propio de la API o 422, sin configurar, monto inválido; un 403 HTML NO). Todo lo demás es
   dudoso y el reclamo queda: esta app la reintenta igual (lo propio se vuelve a conseguir, misma reference `vip-hg-…`), la otra no la carga.
 - **Carga manual** (`POST /api/admin/deposit`; no hay transferencia elegida ni reserva previa): solo con el registro prendido,
   `_hgManualCandidate` (la búsqueda de `hgcashConsumeOnManualDeposit`, solo lectura) dice cuál se va a consumir y se reclama antes de los
-  bonos. Tomada por otra ⇒ 409 `SHARED_TAKEN` y el cajero puede confirmar (`sharedForce`): carga sin consumir esa (`excludeId`). Sin
+  bonos. Tomada por otra ⇒ 409 `SHARED_TAKEN` y el cajero puede confirmar (`sharedForce`): carga sin consumir esa (`excludeIds`) y reclama la siguiente igual, si hay (#369b). Sin
   transferencia y en `block` se miran los comprobantes (COELSA, o titular + monto en 24 h). Base caída ⇒ carga con nota. Al acreditar se consume
   primero la reclamada (`preferId`). El panel confirma en los dos caminos: modal de Depósito y "aceptar comprobante".
 - **`_sharedSyncTick` (1 min):** anota lo cargado (`sharedSync`: `ok` | `conflict` = POSIBLE CARGA DOBLE, nota en el chat), marca lo pendiente
-  que cargó otra app (en `block` pasa a `duplicate`, salvo una con `chargeAttempts` > 0: acá no se distingue un fallo dudoso de un rechazo) y
+  que cargó otra app (en `block` pasa a `duplicate`, salvo `_sharedDoubt`: un intento propio sin resolver ⇒ queda abierta con nota de POSIBLE CARGA DOBLE) y
   lee el historial de titulares (`Config['sharedledgerpeople']`, se reinicia al volver a prender). Índice `{direction, matchStatus, createdAt}`.
+- **#369b:** `_sharedTakenSet` arma lo que se anota en una transferencia que tiene otra app (con duda no la cierra, salvo forzada). La carga a mano
+  suelta con `_sharedManualRelease` (solo si sigue como se la vio) y sin respuesta clara anota `SIN CONFIRMAR:` (`_sharedManualDoubt`).
+  `shadow_matched` (24 h) cuenta como candidata solo con el registro prendido. `_sharedNoteUnlinked` anota `c:<COELSA>` como cargada si hay un
+  único comprobante que coincide y no se forzó. El ciclo anota primero lo más nuevo.
 - **Soltar a mano:** Movimientos del banco → "🔓 Soltar" (admin general; más de 30 min y nunca algo cargado). **Sacar** una app sin señal: tarjeta 🔗.
-- **No cubre:** `POST /api/movements/deposit` (no viene del banco), las fichas cargadas directo en 1girox, ni lo que está en modo sombra.
+- **No cubre:** `POST /api/movements/deposit` (no viene del banco), las fichas cargadas directo en 1girox, ni dos cargas a mano simultáneas de la misma transferencia dentro de esta app.
 - Test: `node scripts/test-shared-ledger.js` (dos apps sobre una base común de mentira, código real; incluye claves y hashes del origen).

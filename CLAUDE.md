@@ -102,7 +102,9 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 - **Registro compartido entre apps (#369, réplica #251 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica, llave `sharedLedger` +
   `Config['sharedledger'].mode` `warn`|`block`):** todo camino NUEVO que acredite una transferencia del banco llama a `_sharedClaim` antes
   de `girox.depositToUser` y suelta (`await _sharedRelease`, ANTES de devolver la transferencia) solo si la carga SEGURO no salió: no se
-  llegó a la plataforma o `_sharedCleanReject(result)`. Timeout, red, 409, 429, 5xx, `rate_limited_local` o excepción ⇒ el reclamo QUEDA.
+  llegó a la plataforma o `_sharedCleanReject(result)`. Timeout, red, 409, 429, 5xx, un 4xx sin código de la API (403 de Cloudflare),
+  `rate_limited_local` o excepción ⇒ el reclamo QUEDA. La carga a mano suelta con `_sharedManualRelease` (acá no reserva la transferencia) y una
+  con un intento propio sin resolver (`_sharedDoubt`) nunca se cierra sola como duplicada (#369b).
   `src/services/sharedLedger.js` es el protocolo COMÚN de todas las apps: copia exacta del origen, no editarlo acá solo; tampoco cambiar
   `_normName` / `_bankFromKey` ni el formato de `movementId` (las apps dejan de reconocerse). `BANK_SHARED_URI` va en los secrets: nunca en
   el repo, el panel ni un log. Cada app necesita un nombre distinto (`BANK_SHARED_APP` o el dominio de `PUBLIC_BASE_URL`; ojo con un clon
