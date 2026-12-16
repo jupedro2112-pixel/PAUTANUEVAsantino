@@ -1434,6 +1434,9 @@ async function getPlayerStats(username, fromDate, toDate, label = 'stats', opts 
  * @param {string[]} usernames  1 a 100
  * @returns {{success, players:{[username]: stats}, notFound:string[]}} | {success:false,...}
  */
+// opts: retryable (false ⇒ una sola pasada) · timeoutMs (espera por request; default GIROX_STATS_BATCH_TIMEOUT_MS) · partial
+// (VIP-PARCIAL: una tanda que falla NO tira a las demás; devuelve `success:true, partial:true, failed:[usernames], error` — con
+// `partial` un `error` junto a `success:true` NO es fallo; si ninguna tanda contestó ⇒ `success:false`).
 async function getPlayersStatsBatch(usernames, fromDate, toDate, label = 'stats-batch', opts = {}) { // #341: opts.retryable=false ⇒ sin reintentos (una sola pasada de 20 s)
   const list = (Array.isArray(usernames) ? usernames : []).map((u) => String(u).trim()).filter(Boolean);
   if (list.length === 0) return { success: true, players: {}, notFound: [] };
@@ -1460,6 +1463,7 @@ async function getPlayersStatsBatch(usernames, fromDate, toDate, label = 'stats-
 
   const players = {};
   const notFound = [];
+  const failed = []; let lastErr = null; let okGroups = 0; // VIP-PARCIAL
   // #277: cada grupo (por key) se parte en tandas de STATS_BATCH_CHUNK y cada
   // request lleva STATS_BATCH_TIMEOUT_MS — la plataforma tardaba > 20 s con
   // ~100 jugadores por un mes y el tick VIP se comía 3 timeouts por tanda.
@@ -1476,12 +1480,20 @@ async function getPlayersStatsBatch(usernames, fromDate, toDate, label = 'stats-
       label: `${label}(${groupList.length} jugadores${gk ? ', key publicista' : ''}, ${from} → ${to})`,
       apiKey: gk || null,
       readOnly: true,
-      timeoutMs: STATS_BATCH_TIMEOUT_MS
+      timeoutMs: (Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : STATS_BATCH_TIMEOUT_MS) // VIP-PARCIAL: override opt-in
     });
 
     // Si UN grupo falla, falla todo el batch (mismo contrato de antes: el caller
     // trata el fallo como "sin datos" y no paga de más).
-    if (!r.ok) return { success: false, error: r.error, code: r.code, httpStatus: r.httpStatus };
+    // VIP-PARCIAL (#364, réplica #277 de BUFFALOGIROX): con `opts.partial` (opt-in; HOY solo los niveles VIP, que escriben
+    // con $set y suben con $max) se sigue con las otras tandas y se devuelven las que contestaron + `failed` (usernames sin
+    // dato). Antes, una tanda de publicista que se cortaba tiraba también los datos de todos los demás: progreso VIP congelado.
+    if (!r.ok) {
+      if (!opts.partial) return { success: false, error: r.error, code: r.code, httpStatus: r.httpStatus };
+      failed.push(...groupList); lastErr = r;
+      continue;
+    }
+    okGroups += 1;
 
     const d = r.data || {};
     for (const p of (Array.isArray(d.players) ? d.players : [])) {
@@ -1510,7 +1522,11 @@ async function getPlayersStatsBatch(usernames, fromDate, toDate, label = 'stats-
     for (const nf of (Array.isArray(d.not_found) ? d.not_found : [])) notFound.push(nf);
   }
 
-  return { success: true, players, notFound, from, to };
+  // VIP-PARCIAL: si NINGUNA tanda contestó, es un fallo común (mismo contrato de siempre).
+  if (opts.partial && failed.length && okGroups === 0) {
+    return { success: false, error: lastErr && lastErr.error, code: lastErr && lastErr.code, httpStatus: lastErr && lastErr.httpStatus, failed };
+  }
+  return { success: true, players, notFound, from, to, ...(failed.length ? { partial: true, failed, error: lastErr && lastErr.error } : {}) };
 }
 
 /**

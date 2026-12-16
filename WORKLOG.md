@@ -4,7 +4,26 @@
 > commit por commit está en `git log --oneline`. Esto captura decisiones, umbrales de
 > negocio y pendientes que NO se ven leyendo el código.
 >
-> **Última actualización: 2026-12-15**
+> **Última actualización: 2026-12-16**
+
+## Sesión 2026-12-16
+
+### 364. Niveles VIP — lectura PARCIAL del batch de stats (una tanda de publicista lenta congelaba el progreso de todos) — réplica #277 de BUFFALOGIROX
+
+**Problema (medido en el origen):** `getPlayersStatsBatch` (`src/services/giroxService.js`) agrupa por key (master / publicista) y parte
+en tandas; si UNA tanda fallaba (las keys de publicista se cortan muy seguido) devolvía fallo para TODO el batch ⇒ el motor VIP no
+guardaba a nadie de ese chunk y el progreso quedaba congelado días.
+
+- **giroxService:** `opts.partial` (opt-in): una tanda que falla se anota en `failed` y se sigue; devuelve `success:true, partial:true,
+  failed, error`. Si ninguna contestó ⇒ `success:false` (como siempre). `opts.timeoutMs` (opt-in) pisa `STATS_BATCH_TIMEOUT_MS`.
+  Sin esas opciones, comportamiento idéntico (reembolsos / referidos / sorteos no cambian).
+- **vipLevelService:** `_statsOpts()` = `{ partial:true, retryable:false }` (+ `timeoutMs` solo si hay `VIP_STATS_TIMEOUT_MS` ≥ 5000)
+  en mes corriente y meses pasados; parcial ⇒ `logger.warn` + `summary.errors += 1` y sigue. Escribir parcial es seguro (buckets con
+  `$set`, acumulado con `$max`); los cortados no quedan `closed` ⇒ el próximo sweep los vuelve a pedir.
+- **Diferencia con el origen:** acá el #277 propio ya había llevado el batch de stats a tandas de `GIROX_STATS_BATCH_CHUNK` (40) con
+  `GIROX_STATS_BATCH_TIMEOUT_MS` (45 s) y `_request` ya aceptaba `timeoutMs`. Por eso el VIP NO fija 35 s (sería BAJAR la espera):
+  usa la de 45 s salvo que se configure `VIP_STATS_TIMEOUT_MS`. Lo parcial va por TANDA (no por grupo de key).
+- Test: `node scripts/test-vip-partial.js`.
 
 ## Sesión 2026-12-15
 

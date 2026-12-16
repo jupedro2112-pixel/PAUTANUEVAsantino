@@ -611,6 +611,7 @@ tenían los 4 clientes viejos.
 | `VIP_WAGER_SCOPE` | `casino` | Qué apostado suma para el nivel (`casino` \| `total`) |
 | `VIP_WAGER_EPOCH` | `2026-07` | Primer mes que se acumula (cuando arrancó 1girox) |
 | `VIP_ACTIVE_DAYS` | `3` | Días de `lastLogin` que definen "activo" para el tick de 30 min |
+| `VIP_STATS_TIMEOUT_MS` | — (usa `GIROX_STATS_BATCH_TIMEOUT_MS`, 45000) | Espera por request de las lecturas de stats del VIP (mín. 5000). Solo el VIP (#364) |
 
 Opcionales/afinado: `GIROX_TIMEOUT_MS` (20000) y las `GIROX_MIGRATION_*` del script.
 🪦 `GIROX_ADMIN_*` y `GIROX_AGENT_USER_ID` se fueron con el scraping del panel (#101).
@@ -892,6 +893,11 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
   general, `GET/POST /api/admin/vip-levels` → flag `vip_levels_disabled` en Config;
   apagado = no acumula, no paga, la PWA oculta la sección; reactivar recupera todo
   solo porque los buckets se recalculan con `$set`).
+  **Lectura PARCIAL (#364, réplica #277 de BUFFALOGIROX):** el motor pide el batch de stats con
+  `{ partial:true, retryable:false }` (`_statsOpts`): una tanda de key de publicista que se corta ya no tira
+  los datos de los demás (se guarda lo que contestó; los cortados se reintentan en el próximo tick y sus meses
+  pasados no quedan cerrados; `summary.errors += 1`). Los demás callers de `getPlayersStatsBatch`
+  (reembolsos, referidos, sorteos) NO pasan `partial` y conservan el contrato de siempre (una tanda falla ⇒ todo falla).
 - **Referidos**: preview/calculate (delta incremental sobre ledger de payouts) /
   payout (acredita con `giroxService.creditUserBalance`, `ignoreGlobalRollover:true`,
   reference `vip-refcom-<payoutId>` reusando el documento de intentos fallidos).
