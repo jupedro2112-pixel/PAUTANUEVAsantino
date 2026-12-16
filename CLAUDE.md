@@ -199,6 +199,9 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   bonus_multiplier del depósito). Un flujo que NO sea bono (comisión, devolución) tiene
   que pasar `ignoreGlobalRollover:true`. Si 1girox no permite el x elegido se usa el
   permitido siguiente hacia arriba.
+- **Alta pública = nunca vincular (#368, réplica #279c de BUFFALOGIROX):** un alta pública (`/api/auth/register`, `/api/landing/signup`,
+  `register-quick`) que recibe `alreadyExists` de 1girox RECHAZA antes de crear nada: no prueba la clave del jugador, vincularlo era robarle
+  la cuenta y el saldo. Solo el login (valida la clave en 1girox) o el staff vinculan. Todo alta pública nueva hace lo mismo. Test: `node scripts/test-signup-no-link.js`.
 - **Roles:** `user`, `admin` (todo), `depositor` (solo cargas), `withdrawer` (solo
   retiros), `publisher_admin` (solo crea usuarios de su publicista — lockdown via
   `PUBLISHER_ADMIN_ALLOWED_PATHS`).

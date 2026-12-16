@@ -8,6 +8,19 @@
 
 ## Sesión 2026-12-16
 
+### 368. 🔒 Alta pública = nunca vincular un jugador que ya existe en 1girox — réplica #279c de BUFFALOGIROX
+
+**Hueco (robo de cuenta, plata real):** `/api/auth/register` y `/api/landing/signup` (camino sin key de publicista) llamaban a
+`girox.syncUserToPlatform`; si el usuario YA existía en 1girox y no en la base, lo VINCULABAN a una cuenta local nueva con la clave
+del que se registraba, sin probar la clave real del jugador. Con un SMS propio alcanzaba para quedarse con un jugador que nunca entró
+a la app y retirarle el saldo. **Arreglo:** con `alreadyExists`, register → 400 "Ese nombre de usuario ya está en uso. Elegí otro.";
+landing → 409 "No pudimos crear tu cuenta con ese nombre. Probá de nuevo." (usuario con sufijo al azar); `register-quick` (cerrado con
+410) igual por si se reabre. Todo ANTES de crear User / ChatStatus / ReferralEvent. La landing con key de publicista ya lo rechazaba
+(`createUserAsPublisher` devuelve `success:false`). Sin cambios: login (valida la clave en 1girox antes de crear la cuenta `linked`),
+altas del staff (`/api/users`, `/api/admin/users`, publisher-admin), reparación de `change-password/pending`. Test nuevo:
+`node scripts/test-signup-no-link.js` (7 OK; sin el arreglo 4 fallan). Fallas previas no relacionadas: `test-dni-cbu.js` (versión
+del SW del panel v97 vs actual) y `test-sorteos-server.js` (B3), fallan igual antes del cambio.
+
 ### 367. 🤖 Rollover de los bonos del piloto automático, editable desde COMANDOS — admin-sw v98
 
 **Pedido del owner (2026-12-16):** "dejalo en x2, pero q sea modificable desde comandos como todo". Card nueva en COMANDOS debajo
