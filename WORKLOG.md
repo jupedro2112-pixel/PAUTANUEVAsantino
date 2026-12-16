@@ -14,10 +14,13 @@
 bono (19:00 / 19:30 / 20:00) quedaron en rojo; los avisos sin regalo y lo cargado a mano salieron bien. **Causa:** el lote
 con % automático exige `rolloverX` (#263b) y el armador del piloto (`_autopilotMonthItemsRaw` → `bono()`) no lo mandaba:
 `Number(undefined)` = NaN ⇒ 400 "El rollover debe ser un número entre 0 y 50" en cada tanda. El panel manda 0 con el campo vacío.
-**Arreglo:** en `_createNotifBatchFromBody` un `rolloverX` ausente o vacío = 0 (igual que el panel; un valor inválido sigue dando
-error), y el piloto manda `rolloverX: 0` explícito. Lo primero también arregla las campañas YA programadas (el payload quedó
+**Arreglo (PAUTA, tras la auditoría):** en `_createNotifBatchFromBody` un `rolloverX` ausente o vacío = **x2**, el valor que trae de
+fábrica el formulario de lotes del panel (`giftBatchRollover` value=2; un valor inválido sigue dando error), y el piloto manda
+`rolloverX: 2` explícito. No 0: el bono quedaría retirable, distinto de lo que sale por defecto a mano. Sigue pasando por la
+lista de multiplicadores permitidos de jugaygana.io (si x2 no estuviera, el error lo dice en el cronograma). Si el owner prefiere
+otro valor para el piloto, es este número. Lo primero también arregla las campañas YA programadas (el payload quedó
 guardado sin el campo): las que siguen en azul salen bien desde el despliegue; las rojas ya pasaron (no se reenvían solas).
-No cambia lotes armados a mano. Test: `node scripts/test-autopilot-rollover.js` (7 OK; con el código anterior falla).
+No cambia lotes armados a mano. Test: `node scripts/test-autopilot-rollover.js` (8 OK; con el código anterior falla).
 Revisado en las demás apps: BUFFALOGIROX y CARGASGIROX ya tomaban vacío = 0; giroxNARDO, SANTINO y PICAROJA no exigen rollover
 al % automático; el piloto de AUTOREEMBOLSOS solo manda avisos sin regalo.
 

@@ -1,5 +1,5 @@
 // Test: el piloto automático crea lotes con bono que pasan la validación de _createNotifBatchFromBody.
-// Uso: node aptest.js <repo>
+// Uso: node scripts/test-autopilot-rollover.js
 const fs = require('fs');
 const assert = require('assert');
 const repo = process.argv[2] || require('path').join(__dirname, '..');
@@ -16,11 +16,12 @@ const run = (b) => {
   const r = f(b, giftType, applyMode, res);
   return r && r.http ? { err: r.body.error } : r;
 };
-t('sin rolloverX (piloto viejo, payload guardado) → 0', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto' }), { rolloverX: 0 }));
-t('rolloverX vacío → 0', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto', rolloverX: '' }), { rolloverX: 0 }));
+t('sin rolloverX (piloto viejo, payload guardado) → 2 (default del panel)', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto' }), { rolloverX: 2 }));
+t('rolloverX vacío → 2', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto', rolloverX: '' }), { rolloverX: 2 }));
+t('rolloverX 0 explícito → 0', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto', rolloverX: 0 }), { rolloverX: 0 }));
 t('rolloverX 5 → 5', () => assert.deepStrictEqual(run({ giftType: 'percent', applyMode: 'auto', rolloverX: 5 }), { rolloverX: 5 }));
 t('rolloverX inválido → error', () => assert.ok(run({ giftType: 'percent', applyMode: 'auto', rolloverX: 'abc' }).err));
 t('rolloverX 99 → error', () => assert.ok(run({ giftType: 'fixed', rolloverX: 99 }).err));
-t('el piloto manda rolloverX: 0 en sus bonos', () => assert.ok(/applyMode: 'auto', applyScope: 'first', rolloverX: 0, title: fill\(title\)/.test(src)));
+t('el piloto manda rolloverX: 2 en sus bonos', () => assert.ok(/applyMode: 'auto', applyScope: 'first', rolloverX: 2, title: fill\(title\)/.test(src)));
 console.log(`${ok} OK · ${fail} fallas`);
 process.exit(fail ? 1 : 0);
