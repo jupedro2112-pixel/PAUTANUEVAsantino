@@ -56,6 +56,7 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   cargas, retiros, bonos, cambio de clave y login único/SSO).
 - `src/services/giroxUserLinkService.js` — resuelve y cachea `User.giroxUserId`.
 - `src/services/dniCbu.js` + bloque `#242 CBU POR DNI` de `server.js` — 🪪 CBU por DNI (#361, llave `dniCbu`, APAGADA de fábrica). Detalle en `docs/ARCHITECTURE.md` §12.
+- `src/services/sharedLedger.js` + bloque `#251 REGISTRO COMPARTIDO` de `server.js` — 🔗 registro compartido de transferencias entre apps (#369, llave `sharedLedger`, APAGADA de fábrica). Detalle en `docs/ARCHITECTURE.md` §13.
 - `src/services/finproService.js` — cliente de Finpro, el SEGUNDO banco con API (#349; hgcash es el primero). Detalle en `docs/ARCHITECTURE.md` §11.
 - `src/services/giroxPublisherKeys.js` — alta de jugadores con la API key del publicista.
 - `src/utils/periodRanges.js` — rangos de fecha (ayer / semana / mes) en hora argentina.
@@ -97,6 +98,16 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
   `// ===== #242 CBU POR DNI` / `// ===== fin #242 CBU POR DNI =====`. **#363 (réplica #244):** hasta 3 cuentas especiales con tope diario /
   mensual que rotan (`dniCbu.pickAccount`, sin estado); lo cargado sale de las cargas MANUALES marcadas con `_dniCbuDepositAcct`
   (`metadata.dniCbuAcct`): un flujo nuevo de carga manual tiene que marcarlas. Detalle en `docs/ARCHITECTURE.md` §12. Test: `node scripts/test-dni-cbu.js`.
+
+- **Registro compartido entre apps (#369, réplica #251 de AUTOREEMBOLSOSjygactivo; APAGADO de fábrica, llave `sharedLedger` +
+  `Config['sharedledger'].mode` `warn`|`block`):** todo camino NUEVO que acredite una transferencia del banco llama a `_sharedClaim` antes
+  de `girox.depositToUser` y suelta (`await _sharedRelease`, ANTES de devolver la transferencia) solo si la carga SEGURO no salió: no se
+  llegó a la plataforma o `_sharedCleanReject(result)`. Timeout, red, 409, 429, 5xx, `rate_limited_local` o excepción ⇒ el reclamo QUEDA.
+  `src/services/sharedLedger.js` es el protocolo COMÚN de todas las apps: copia exacta del origen, no editarlo acá solo; tampoco cambiar
+  `_normName` / `_bankFromKey` ni el formato de `movementId` (las apps dejan de reconocerse). `BANK_SHARED_URI` va en los secrets: nunca en
+  el repo, el panel ni un log. Cada app necesita un nombre distinto (`BANK_SHARED_APP` o el dominio de `PUBLIC_BASE_URL`; ojo con un clon
+  que comparta SSM). No renombrar `// ===== #251 REGISTRO COMPARTIDO` / su `fin`. Detalle en `docs/ARCHITECTURE.md` §13.
+  Test: `node scripts/test-shared-ledger.js`.
 
 - **Página del casino (#346):** se cambia en COMANDOS → `/sys_casino_url` (vacío = 1girox.com). El SSO sigue: `createSession`
   re-apunta el dominio del `redirect_url` (`applyPlayDomain`) y el CSP suma ese dominio (`_setCasinoFrameOrigin`). Usar
@@ -313,7 +324,7 @@ Deploy: AWS Elastic Beanstalk. Dominio público: vipcargas.com. Git user: jupedr
 
 - **Todo lo de BANCO / CBU se activa desde 🏛️ Bancos — Configuración (owner, 2026-12-15):** "quiero que todo lo que sea BANCO, CBU,
   etc. se active desde BANCOS CONFIGURACION así está todo separado correctamente". Una llave o tarjeta nueva de banco / CBU va en esa
-  sección, nunca en COMANDOS (llaves: sumar a `featureFlags.BANK_KEYS`, bloque "🔌 Funciones de banco"). Hoy: CBU por DNI (#362).
+  sección, nunca en COMANDOS (llaves: sumar a `featureFlags.BANK_KEYS`, bloque "🔌 Funciones de banco"). Hoy: CBU por DNI (#362) y el registro compartido entre apps (#369).
 - **CBU por DNI (owner, 2026-12-06):** el DNI del cliente se guarda SIEMPRE como DNI (nunca CUIT/CUIL) y solo del documento de QUIEN
   ENVÍA (nunca del titular / banco que recibe); ante la duda no se guarda nada. El comprobante es fuente válida y activa el CBU especial
   por sí solo ("no va a pasar nunca q fingan un dni falso"). Sin DNI conocido ⇒ el CBU de todos. No cambiarlo sin que el owner lo pida. Y nunca

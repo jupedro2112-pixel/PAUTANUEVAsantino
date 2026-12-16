@@ -1152,15 +1152,15 @@ const CBU_SP = mkCbu('2850590', '9409418135201'), CBU_ALL = mkCbu('0170099', '22
     const bfm = await runBf(mut(admBlock, "if (failed) { if (st)", "if (false) { if (st)"));
     t('mutación (#242d panel): sin ese corte el "Listo" tapa el error → se nota', bfm.toasts.some((x) => /^Listo/.test(x[0])));
   }
-  t('panel: versión del SW del panel v97 (#363)', /CACHE_VERSION = 'v97'/.test(read('public/admin-sw.js')));
+  t('panel: versión del SW del panel v97 o posterior (#363)', /CACHE_VERSION = 'v(9[7-9]|\d{3,})'/.test(read('public/admin-sw.js')));
   t('PWA: no se tocó (sigue en v209 y no conoce el DNI ni el modo)', /CACHE_VERSION = 'v209'/.test(read('public/firebase-messaging-sw.js')) && !/dniCbu|cbuMode|cbuSpecial/.test(read('public/js/ui.js') + read('public/js/app.js') + read('public/index.html')));
   // ===== #362 (réplica #245 de AUTOREEMBOLSOSjygactivo) — la tarjeta y la llave viven en 🏛️ Bancos — Configuración (no en COMANDOS)
   {
     const secOf = (id) => { const i = html.indexOf('id="' + id + '"'); const k = html.lastIndexOf('<section id="', i); return html.slice(k + 13, html.indexOf('"', k + 13)); };
     t('#245: la tarjeta 🪪 y el bloque 🔌 Funciones de banco están en Bancos — Configuración', secOf('dniCbuForm') === 'banksConfigSection' && secOf('dniCbuHeader') === 'banksConfigSection' && secOf('bankFeaturesForm') === 'banksConfigSection' && secOf('dniCbuOwnDocs') === 'banksConfigSection');
-    t('#245: COMANDOS ya no lista las llaves de banco y Bancos guarda SOLO esas', /\.filter\(\(k\) => !bankKeys\.includes\(k\)\)/.test(adm) && /const _BANK_FEATURE_KEYS = \['dniCbu'\];/.test(adm) && /if \(_BANK_FEATURE_KEYS\.includes\(k\) && !!c\.checked !== \(_bankFeaturesShown\[k\] === true\)\) features\[k\]/.test(adm) && /_renderBankFeatures\(after, /.test(adm) && !/saveBankFeatures[\s\S]{0,2500}?\n\s+loadBankFeatures\(\);/.test(between(adm, 'async function saveBankFeatures(', '\n}\n')) && /loadBankFeatures\(\); \/\/ #362/.test(adm) && !/loadDniCbuCard\(\)/.test(between(adm, 'async function loadFeaturesCard(', '\n}\n')) && /window\.saveBankFeatures = saveBankFeatures/.test(adm) && /onclick="saveBankFeatures\(\)"/.test(html));
+    t('#245: COMANDOS ya no lista las llaves de banco y Bancos guarda SOLO esas', /\.filter\(\(k\) => !bankKeys\.includes\(k\)\)/.test(adm) && /const _BANK_FEATURE_KEYS = \['dniCbu', 'sharedLedger'\];/.test(adm) && /if \(_BANK_FEATURE_KEYS\.includes\(k\) && !!c\.checked !== \(_bankFeaturesShown\[k\] === true\)\) features\[k\]/.test(adm) && /_renderBankFeatures\(after, /.test(adm) && !/saveBankFeatures[\s\S]{0,2500}?\n\s+loadBankFeatures\(\);/.test(between(adm, 'async function saveBankFeatures(', '\n}\n')) && /loadBankFeatures\(\); \/\/ #362/.test(adm) && !/loadDniCbuCard\(\)/.test(between(adm, 'async function loadFeaturesCard(', '\n}\n')) && /window\.saveBankFeatures = saveBankFeatures/.test(adm) && /onclick="saveBankFeatures\(\)"/.test(html));
     const ffSrc = read('src/services/featureFlags.js');
-    t('#245: el server dice cuáles son las llaves de banco', /const BANK_KEYS = Object\.freeze\(\['dniCbu'\]\);/.test(ffSrc) && /module\.exports = \{ BANK_KEYS,/.test(ffSrc) && /bankKeys: featureFlags\.BANK_KEYS/.test(srv) && !/dniCbu: 'CBU por DNI \(tarjeta 🪪 en COMANDOS/.test(ffSrc));
+    t('#245: el server dice cuáles son las llaves de banco', /const BANK_KEYS = Object\.freeze\(\['dniCbu', 'sharedLedger'\]\);/.test(ffSrc) && /module\.exports = \{ BANK_KEYS,/.test(ffSrc) && /bankKeys: featureFlags\.BANK_KEYS/.test(srv) && !/dniCbu: 'CBU por DNI \(tarjeta 🪪 en COMANDOS/.test(ffSrc));
   }
 
   // =====================================================================================================================

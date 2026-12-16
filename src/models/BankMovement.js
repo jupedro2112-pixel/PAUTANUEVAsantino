@@ -81,6 +81,9 @@ const bankMovementSchema = new mongoose.Schema({
   matchedUsername: { type: String, default: null },
   matchedComprobanteId: { type: String, default: null },
   chargeError: { type: String, default: null },
+  // #251 registro compartido entre apps (sin default: solo se escriben con la función prendida)
+  sharedSync: { type: String },    // 'ok' = anotada en la base común | 'conflict' = otra app ya la tenía (posible carga doble)
+  sharedTakenBy: { type: String }, // la app que la cargó
   chargeAttempts: { type: Number, default: 0 }, // intentos de auto-carga fallidos
   chargedAt: { type: Date, default: null },
   // #349 Libro de Finpro: motivo por el que un movimiento quedó 'ignored' y, en los salientes,
@@ -98,5 +101,7 @@ const bankMovementSchema = new mongoose.Schema({
 bankMovementSchema.index({ direction: 1, matchStatus: 1, amount: 1, createdAt: -1 });
 // #271c Sorteos: multicuenta por banco (titulares de los movimientos de un grupo de clientes).
 bankMovementSchema.index({ matchedUserId: 1, matchStatus: 1 });
+// #251 registro compartido: la pasada de cada minuto (cargadas / pendientes recientes).
+bankMovementSchema.index({ direction: 1, matchStatus: 1, createdAt: -1 });
 
 module.exports = mongoose.models['BankMovement'] || mongoose.model('BankMovement', bankMovementSchema);

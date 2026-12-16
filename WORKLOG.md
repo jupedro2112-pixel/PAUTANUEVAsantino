@@ -8,6 +8,21 @@
 
 ## Sesión 2026-12-16
 
+### 369. 🔗 Registro compartido de transferencias entre apps (APAGADO de fábrica) — réplica del #251 → #251c de AUTOREEMBOLSOSjygactivo — admin-sw v99
+
+**Pedido del owner (2026-12-16):** varias apps comparten banco y la misma transferencia se podía cargar en dos. Todas anotan en una base
+común (`BANK_SHARED_URI`, en los secrets) qué transferencia están cargando o ya cargaron. Dos modos: 👀 aviso (de fábrica) y ⛔ frenar.
+**Qué entró:** `src/services/sharedLedger.js` (copia exacta), bloque `#251` de `server.js`, llave `sharedLedger` y tarjeta 🔗 en 🏛️ Bancos,
+campos `sharedSync` / `sharedTakenBy` + índice en `BankMovement`, "🔓 Soltar" en Movimientos del banco, confirmación en las dos cargas
+manuales del panel (modal y "aceptar comprobante"). **No entró:** #252 (carga sin comprobante), #253, PEPEPAY.
+**Distinto del origen, por cómo es esta app:** sin bandeja ni transferencia elegida (no hay "asignar"; la manual reclama la que se va a
+consumir, `_hgManualCandidate`, y si el cajero fuerza esa queda excluida); 1girox no informa "ambiguo" ⇒ `_sharedCleanReject` decide cuándo
+seguro no entró (solo 4xx de negocio); el reclamo va antes de reservar los bonos; el modo se lee estricto (ver ARCHITECTURE §13); sin
+Telegram (la carga doble avisa en el chat y en "Últimos avisos"). Reintentos y candados de siempre: sin cambios.
+**Para prenderlo:** cargar `BANK_SHARED_URI` (y `BANK_SHARED_APP` si dos entornos comparten dominio / SSM) → Bancos → 🔌 Funciones de banco →
+ver 🟢 Conectado → unos días en modo aviso → frenar. Tests: `node scripts/test-shared-ledger.js` (66 OK). De paso `test-dni-cbu.js` acepta la
+versión del SW v97 o posterior (fallaba desde #367). Sigue fallando de antes: `test-sorteos-server.js` (B3).
+
 ### 368. 🔒 Alta pública = nunca vincular un jugador que ya existe en 1girox — réplica #279c de BUFFALOGIROX
 
 **Hueco (robo de cuenta, plata real):** `/api/auth/register` y `/api/landing/signup` (camino sin key de publicista) llamaban a

@@ -5,7 +5,7 @@
 > verdad y este doc puede quedar viejo. Si encontrás algo desactualizado acá, corregilo
 > (regla permanente en CLAUDE.md: este doc se actualiza junto con WORKLOG.md).
 >
-> Última actualización: **2026-12-15** — **🪪 CBU por DNI: hasta 3 cuentas especiales con tope diario / mensual y rotación (#363, réplica #244; §12)** · antes: **2026-12-06** — **🪪 CBU por DNI: CBU especial para un rango de DNI, apagado de fábrica (#361, réplica #242 de AUTOREEMBOLSOSjygactivo; §12)** · antes: **2026-12-04** — **sorteos por encima del casino + multicuenta por banco en hgcash (#360b, §10.4)** · **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
+> Última actualización: **2026-12-16** — **🔗 Registro compartido de transferencias entre apps, apagado de fábrica (#369, réplica #251; §13)** · antes: **2026-12-15** — **🪪 CBU por DNI: hasta 3 cuentas especiales con tope diario / mensual y rotación (#363, réplica #244; §12)** · antes: **2026-12-06** — **🪪 CBU por DNI: CBU especial para un rango de DNI, apagado de fábrica (#361, réplica #242 de AUTOREEMBOLSOSjygactivo; §12)** · antes: **2026-12-04** — **sorteos por encima del casino + multicuenta por banco en hgcash (#360b, §10.4)** · **SORTEOS (mensual + Gran Sorteo, sorteo verificable, premios en plata con reference fija;
 > interruptor `featureFlags.sorteos` APAGADO de fábrica) (#360, réplica #271–#271d de BUFFALOGIROX; §10.4)** · antes: **bono general de carga: un % en TODAS las cargas hasta una fecha, "va el mayor" contra los
 > otros bonos automáticos (#359, réplica #267/#268/#270 de BUFFALOGIROX; sección "Bono general de carga")** · antes: **2026-11-25** — **de qué CUENTA salen los retiros: en uso / fija / la de más saldo, saldos por cuenta y
 > "🏦 Elegir cuenta" (#358, réplica #223 de AUTOREEMBOLSOSjygactivo; §11.4b)** · antes: **regalo a un jugador con bono activo → se UNIFICA con el bono anterior, tarjetas del cierre
@@ -796,6 +796,7 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
   → NO carga. `hgcashAutoCarga`: claims atómicos de movimiento y comprobante → modo
   sombra o real → **mínimo $2.000** (menor → needs_review + aviso) → candado
   HgcashCharge por coelsa → guard anti-duplicado (misma carga <8min → needs_review) →
+  registro compartido entre apps si está prendido (#369, §13) →
   `depositToUser` con `reference = vip-hg-<coelsa|movementId>` (**doble candado**: el
   índice único de HgcashCharge de nuestro lado y la idempotencia de 1girox del otro) →
   Transaction + mensaje + SLA. Fallo → se BORRA el HgcashCharge y es reintentable hasta
@@ -1116,6 +1117,7 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
 | `_processNotifBatchQueue` (lotes con regalo) | 45 s + kick al crear | activo | claim atómico por destinatario (`delivery:null → 'sending'`), reference `vip-nbatch-*` |
 | `_expireDailyRoulettePct` | 15 min (+ lazy en claim/status) | activo — vence el % EXTRA de la ruleta diaria a las 24 h (#305) | update condicional, idempotente |
 | `_runMonthlyReferralPayout` | 1 h (+5 min tras el arranque) | activo — paga referidos del mes anterior el día 1 (#307) | Config `referral_autorun_<YYYY-MM>` con `$setOnInsert` → una sola instancia; servicio incremental |
+| `_sharedSyncTick` (registro compartido entre apps) | 60 s | **inerte** con `featureFlags.sharedLedger` apagada o sin `BANK_SHARED_URI` (#369, §13) | `BankMovement.sharedSync` condicional + `_id` único en la base común |
 | `_sorteoTick` (sorteos: puntos, tickets, huellas y revelados) | 1 h (1ª a los 3 min) | **inerte** con `featureFlags.sorteos` o `Config['sorteos'].enabled` apagados (#360) | lock con dueño `Config['srtlock_tick']` (descansa 50 min) + índices únicos de `SorteoTicket` + escrituras condicionales de `Config['sorteodraws']` |
 | `_sorteoNudgeTick` (aviso semanal de sorteos) | 10 min (actúa lunes 10/12/19 h ART) | **inerte** con la función apagada (#360) | lock + `Config['sorteonudgelast']` por día/franja; sale como lote (`_createNotifBatchFromBody`) |
 
@@ -1861,3 +1863,35 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
   `metadata.movementId`. La clave de cuenta es la fila del panel: no reordenar las filas en el código. Hoy la única carga manual es
   `POST /api/admin/deposit`.
 - Test: `node scripts/test-dni-cbu.js` (con control de mutación).
+
+## 13. Registro compartido entre apps (#369, réplica #251 de AUTOREEMBOLSOSjygactivo) — APAGADO de fábrica
+
+Varias apps comparten banco y cada una solo ve sus propias cargas: la misma transferencia se podía cargar en dos. Todas anotan en una base
+de Mongo chica y aparte antes de acreditar. `src/services/sharedLedger.js` (acceso a esa base; ninguna función tira, contesta
+`{unavailable}`; **copia byte a byte del origen**) + bloque `// ===== #251 REGISTRO COMPARTIDO` … `fin` de `server.js`. Segunda conexión de
+mongoose, perezosa, `BANK_SHARED_URI` (se lee después de cargar los secrets).
+
+- **Llaves:** `featureFlags.sharedLedger` (🏛️ Bancos — Configuración → 🔌 Funciones de banco) + `Config['sharedledger'].mode`: `warn` (de
+  fábrica: avisa, no frena) | `block`. `_sharedMode()` lee las dos SIN memoria y en forma estricta: `featureFlags.isOn` da todo apagado por
+  30 s si la base falla, y "frenar" se caería solo; acá vale el último modo conocido.
+- **Colecciones:** `transfers` (`_id` = clave; `claimed` → `charged`; TTL 180 d), `receipts`, `unlinked` (3 d), `people`, `apps` (latido),
+  `events`. Titulares, CUIT y CBU van como sha256; los usuarios, en claro.
+- **Claves:** `c:<COELSA>` y `m:<banco>:<movementId>` (hgcash: el `id` del aviso tal cual; Finpro: `fp:<notificación>`). Todas o ninguna.
+- **Nombre de la app:** `BANK_SHARED_APP` o el dominio de `PUBLIC_BASE_URL`, leída directo (`_sharedHostLabel`): `getPublicBaseUrl()` tiene un
+  dominio fijo de respaldo. Un clon que comparta SSM sin `SSM_SKIP_KEYS=…,PUBLIC_BASE_URL` se llamaría igual y no habría protección.
+- **Carga automática** (`hgcashAutoCarga`, hgcash y Finpro): `_sharedClaim` después del candado y del guard de duplicados y ANTES de reservar
+  los bonos (si frena no hay nada que devolver). Si frena: suelta `HgcashCharge`, chat a ABIERTOS y `duplicate` + `sharedTakenBy` (ya cargada
+  en otra) o `needs_review` (tomada sin terminar / base sin respuesta).
+- **Cuándo se suelta:** falló antes de la plataforma, o `_sharedCleanReject` (4xx de negocio, sin configurar, monto inválido). Todo lo demás es
+  dudoso y el reclamo queda: esta app la reintenta igual (lo propio se vuelve a conseguir, misma reference `vip-hg-…`), la otra no la carga.
+- **Carga manual** (`POST /api/admin/deposit`; no hay transferencia elegida ni reserva previa): solo con el registro prendido,
+  `_hgManualCandidate` (la búsqueda de `hgcashConsumeOnManualDeposit`, solo lectura) dice cuál se va a consumir y se reclama antes de los
+  bonos. Tomada por otra ⇒ 409 `SHARED_TAKEN` y el cajero puede confirmar (`sharedForce`): carga sin consumir esa (`excludeId`). Sin
+  transferencia y en `block` se miran los comprobantes (COELSA, o titular + monto en 24 h). Base caída ⇒ carga con nota. Al acreditar se consume
+  primero la reclamada (`preferId`). El panel confirma en los dos caminos: modal de Depósito y "aceptar comprobante".
+- **`_sharedSyncTick` (1 min):** anota lo cargado (`sharedSync`: `ok` | `conflict` = POSIBLE CARGA DOBLE, nota en el chat), marca lo pendiente
+  que cargó otra app (en `block` pasa a `duplicate`, salvo una con `chargeAttempts` > 0: acá no se distingue un fallo dudoso de un rechazo) y
+  lee el historial de titulares (`Config['sharedledgerpeople']`, se reinicia al volver a prender). Índice `{direction, matchStatus, createdAt}`.
+- **Soltar a mano:** Movimientos del banco → "🔓 Soltar" (admin general; más de 30 min y nunca algo cargado). **Sacar** una app sin señal: tarjeta 🔗.
+- **No cubre:** `POST /api/movements/deposit` (no viene del banco), las fichas cargadas directo en 1girox, ni lo que está en modo sombra.
+- Test: `node scripts/test-shared-ledger.js` (dos apps sobre una base común de mentira, código real; incluye claves y hashes del origen).
