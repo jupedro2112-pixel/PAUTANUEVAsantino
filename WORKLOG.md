@@ -15,7 +15,11 @@ del Rollover GLOBAL: botones x0/x2/x3/x5/x10 (los que jugaygana.io no permite, g
 valida contra los multiplicadores de la plataforma. `Config['autopilotRollover'] {x}`, de fábrica **x2**. Se aplica al salir cada
 tanda del piloto (`_schedRunPart`, por `c.autoKey`): cambiarlo alcanza también a las campañas ya programadas, sin reprogramar.
 Si el Rollover GLOBAL está activado, manda ese. Bloque `// ===== #367 ROLLOVER DEL PILOTO AUTOMÁTICO` … `fin #367` (el test lo
-recorta: no renombrar). Test: `node scripts/test-autopilot-rollover.js` (13 OK).
+recorta: no renombrar). Test: `node scripts/test-autopilot-rollover.js` (15 OK).
+**#367b (auditoría):** al salir la tanda, un multiplicador que la plataforma no permite (guardado con la plataforma caída o
+porque cambió su lista; hoy no permite x3) se ajusta al permitido más cercano hacia arriba (`_autopilotRolloverSnap`, como el
+GLOBAL) en vez de dejar en "Error" todo el piloto; el guardado mira el resultado de `setConfig`; el botón Guardar solo se ve
+para el admin general. OJO: el Rollover GLOBAL viene PRENDIDO de fábrica (x3) y pisa a esta card mientras esté activado.
 
 ### 366. 🤖 Cronograma — el PILOTO AUTOMÁTICO dejaba en "Error" todas sus campañas con bono
 

@@ -15451,6 +15451,13 @@ async function _platformBonusMultipliers() {
     return Array.isArray(allowed) && allowed.length ? allowed.map(Number) : null;
   } catch (_) { return null; }
 }
+function _autopilotRolloverSnap(x, allowed) {
+  if (!Array.isArray(allowed) || !allowed.length || allowed.includes(x)) return x;
+  const sorted = allowed.filter((n) => Number.isFinite(n) && n >= 0).sort((a, b) => a - b);
+  if (!sorted.length) return x;
+  const up = sorted.find((n) => n > x);
+  return up != null ? up : sorted[sorted.length - 1];
+}
 app.get('/api/admin/autopilot-rollover', authMiddleware, adminMiddleware, async (req, res) => {
   try { res.json({ success: true, x: await getAutopilotRollover(), def: AUTOPILOT_ROLLOVER_DEFAULT, options: BONUS_ROLLOVER_OPTIONS, allowed: await _platformBonusMultipliers() }); }
   catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
@@ -15462,7 +15469,7 @@ app.post('/api/admin/autopilot-rollover', authMiddleware, adminMiddleware, async
     if (!BONUS_ROLLOVER_OPTIONS.includes(x)) return res.status(400).json({ error: `Rollover inválido. Opciones: ${BONUS_ROLLOVER_OPTIONS.map((n) => 'x' + n).join(', ')}` });
     const allowed = await _platformBonusMultipliers();
     if (allowed && !allowed.includes(x)) return res.status(400).json({ error: `La plataforma solo permite estos multiplicadores para bonos: ${allowed.map((n) => 'x' + n).join(', ')}. Elegí uno de esos.` });
-    await setConfig('autopilotRollover', { x });
+    if (!(await setConfig('autopilotRollover', { x }))) return res.status(500).json({ error: 'No se pudo guardar (base de datos). Probá de nuevo.' });
     logger.info(`[autopiloto] ${req.user.username}: rollover de los bonos del piloto → x${x}`);
     res.json({ success: true, x, def: AUTOPILOT_ROLLOVER_DEFAULT, options: BONUS_ROLLOVER_OPTIONS, allowed });
   } catch (e) { res.status(500).json({ error: 'Error del servidor' }); }
@@ -28245,7 +28252,9 @@ async function _schedRunPart(c, part) {
   }
   if (!pl.name) pl.name = (c.name || 'Campaña') + (nParts > 1 ? ` (tanda ${part.idx + 1}/${nParts})` : '');
   // #367: bono del 🤖 piloto ⇒ el rollover que diga COMANDOS HOY (también en campañas programadas antes del cambio).
-  if (c.autoKey && pl.giftType === 'percent' && pl.applyMode === 'auto') pl.rolloverX = await getAutopilotRollover();
+  // #367b: si la plataforma no permite ese multiplicador se usa el permitido más cercano hacia arriba (como el GLOBAL): un valor
+  // no permitido dejaría en "Error" todas las tandas del piloto (mismo síntoma que el #366).
+  if (c.autoKey && pl.giftType === 'percent' && pl.applyMode === 'auto') pl.rolloverX = _autopilotRolloverSnap(await getAutopilotRollover(), await _platformBonusMultipliers());
   const r = await SCHED_ADAPTER.createBatch(pl, user);
   if (!r || r.http !== 200 || !r.body || !r.body.success) throw new Error((r && r.body && r.body.error) || 'el lote no se pudo crear');
   const _t = r.body.totals || {};

@@ -9117,6 +9117,8 @@ async function loadAutopilotRollover() {
         const j = await r.json();
         _apRoll = { x: Number(j.x), def: Number(j.def), options: j.options || [0, 2, 3, 5, 10], allowed: j.allowed || null };
         if (form) form.style.display = ''; if (header) header.style.display = '';
+        // guardar es solo del admin general (el server igual lo exige): para el resto, el botón no se muestra.
+        const sb = document.getElementById('apRollSaveBtn'); if (sb) sb.style.display = (currentAdmin && currentAdmin.role === 'admin') ? '' : 'none';
         _apRollRender();
     } catch (e) { if (form) form.style.display = 'none'; if (header) header.style.display = 'none'; }
 }
