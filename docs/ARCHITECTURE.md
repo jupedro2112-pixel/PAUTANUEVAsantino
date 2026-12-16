@@ -654,6 +654,14 @@ VIPCARGAS con su JWT, y el cliente nunca más necesita conocer su clave del casi
   PRIMERO (`girox.syncUserToPlatform`); guarda atribución, fbc/fbp, registrationIp.
   Crea ChatStatus solo el flujo público (los usuarios creados por admin/publisher NO —
   evita chats vacíos).
+  **Alta pública = nunca vincular (#368, réplica #279c de BUFFALOGIROX):** si 1girox contesta que el
+  usuario YA existe (`alreadyExists`), `/api/auth/register` (y `register-quick`, cerrado con 410) responden
+  400 "Ese nombre de usuario ya está en uso. Elegí otro." y `/api/landing/signup` 409 (su usuario lleva
+  sufijo al azar: otro intento sale con otro nombre; por key de publicista ya se rechazaba como `!success`),
+  ANTES de crear User / ChatStatus / ReferralEvent. Antes se vinculaba ese jugador a una cuenta nueva con la
+  clave del que se registraba (robo de cuenta y saldo con solo un SMS propio). Ese jugador entra por el
+  LOGIN (valida su clave de 1girox) o lo vincula un cajero. Las altas del staff (panel, publisher_admin) no
+  cambian. Test: `node scripts/test-signup-no-link.js`.
 - **Login**: `POST /api/auth/login` (~L3361). `findUserByUsernameCI` con
   `critical:true` (fallback regex SIEMPRE disponible — nadie queda afuera). Si no existe
   local pero SÍ en 1girox, se crea la cuenta local al vuelo (cubre jugadores que nunca
