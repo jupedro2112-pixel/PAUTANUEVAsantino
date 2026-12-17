@@ -1866,6 +1866,9 @@ Las marcas del código dicen `#242` (las del origen; el test recorta por ellas).
 
 ## 13. Registro compartido entre apps (#369, réplica #251 de AUTOREEMBOLSOSjygactivo) — APAGADO de fábrica
 
+**👥 Lista de repetidos (solo lectura):** `sharedLedger.event()` copia a `repeats` (TTL 180 días) los avisos de `REPEAT_KINDS`; `repeats()` los junta con
+`events` y `groupRepeats` une cuentas por comprobante. Ruta `GET /api/admin/shared-ledger/repeats`. No bloquea ni marca a nadie.
+
 Varias apps comparten banco y cada una solo ve sus propias cargas: la misma transferencia se podía cargar en dos. Todas anotan en una base
 de Mongo chica y aparte antes de acreditar. `src/services/sharedLedger.js` (acceso a esa base; ninguna función tira, contesta
 `{unavailable}`; **copia byte a byte del origen**) + bloque `// ===== #251 REGISTRO COMPARTIDO` … `fin` de `server.js`. Segunda conexión de
