@@ -240,5 +240,8 @@ const D = 'POST /api/admin/deposit', held = () => ((shared.cs.transfers || {}).r
   const ff = fs.readFileSync(path.join(root, 'src/services/featureFlags.js'), 'utf8'), adm = fs.readFileSync(path.join(root, 'public/adminprivado2026/admin.js'), 'utf8');
   t('llave apagada de fábrica y en 🏛️ Bancos', /sharedLedger: false/.test(ff) && /BANK_KEYS = Object\.freeze\(\['dniCbu', 'sharedLedger'\]\)/.test(ff) && /_BANK_FEATURE_KEYS = \['dniCbu', 'sharedLedger'\]/.test(adm));
   t('el panel confirma y fuerza en los DOS caminos de carga manual', (adm.match(/\/api\/admin\/deposit['`]/g) || []).length === 3 && (adm.match(/sharedForce: true/g) || []).length === 2 && (adm.match(/_sharedTakenConfirm\(/g) || []).length === 3);
+  for (const [st, re] of [['charged', /YA SE CARGÓ en a\.com \(@ana\)/], ['claimed', /está tomada \(sin terminar\) en a\.com/]]) { // el comprobante llegó a la otra app ANTES de prender el registro: allá no quedó anotado, la transferencia sí
+    const [x, y] = pair('block'), cz9 = 'D4RO172VPXOW8MKD2KJ3QE'; if (st === 'charged') await x.ledger.markCharged('a.com', ['c:' + cz9], { username: 'ana' }); else await x.ledger.claim('a.com', ['c:' + cz9], { username: 'ana' });
+    await y.F._sharedReceiptCheck({ imageHash: 'zz', coelsaCode: cz9, userId: 'u2', username: 'otro2', amount: 7700 }); t(`comprobante de una transferencia que otra app tiene (${st}) ⇒ avisa al llegar`, y.notes.filter((n) => re.test(n)).length === 1 && y.notes.length === 1, y.notes); }
   console.log(`\n${ok} OK, ${fail} fallas`); process.exit(fail ? 1 : 0);
 })().catch((e) => { console.error(e); process.exit(1); });
